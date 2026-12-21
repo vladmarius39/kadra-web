@@ -1,6 +1,6 @@
-﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=7";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=7";
-import { TONES, applyTone } from "./tones.js?v=7";
+import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=8";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=8";
+import { TONES, applyTone } from "./tones.js?v=8";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -57,10 +57,10 @@ function drawBackground(ctx, p, W, H) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 /** Draws the figure(s) of a pose: real 3D when available, painted 2D otherwise. */
-function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true, spin = 0 } = {}) {
+function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true, spin = 0, simple = false } = {}) {
   if (R3) {
     try {
-      const c = R3.renderFigures(p, W, H, { spin });
+      const c = R3.renderFigures(p, W, H, { spin, simple });
       ctx.save(); ctx.globalAlpha = alpha;
       if (shadow && Math.abs(spin) < 0.05) drawGroundShadow(ctx, p, W, H);
       ctx.drawImage(c, 0, 0);
@@ -106,13 +106,13 @@ function artNow(pose) {
   drawFigure(ctx, pose, 420, 560);
   return (artCache[pose.id] = c.toDataURL("image/jpeg", 0.86));
 }
-/** Cached figure-only layer (camera and Spot overlays). */
+/** Cached figure-only layer (camera and Spot overlays). The camera uses the exact-fit simple figure. */
 const figCache = new Map();
-function figureLayer(p, W, H) {
-  const k = p.id + ":" + W + "x" + H;
+function figureLayer(p, W, H, simple = false) {
+  const k = p.id + ":" + W + "x" + H + (simple ? ":s" : "");
   if (!figCache.has(k)) {
     const c = document.createElement("canvas"); c.width = W; c.height = H;
-    drawFigure(c.getContext("2d"), p, W, H, { shadow: false });
+    drawFigure(c.getContext("2d"), p, W, H, { shadow: false, simple });
     figCache.set(k, c);
     if (figCache.size > 6) figCache.delete(figCache.keys().next().value);
   }
@@ -750,7 +750,7 @@ function drawOverlay(cw, ch) {
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.globalAlpha = C.score >= S.sens ? 0.22 : 0.45;
-  ctx.drawImage(figureLayer(C.pose, cv.width, cv.height), 0, 0);
+  ctx.drawImage(figureLayer(C.pose, cv.width, cv.height, true), 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalAlpha = C.score >= S.sens ? 0.5 : 1;
   drawPose(ctx, C.pose, cv.width, cv.height, { highlight: C.highlight, outlineWidth: 2.5 * dpr, fillAlpha: 0 });
@@ -1047,7 +1047,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=7").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=8").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);

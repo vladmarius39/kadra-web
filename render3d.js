@@ -1,8 +1,10 @@
-﻿// Kadra 3D figures: real lit, self-shadowing clay mannequins rendered with three.js.
+// Kadra 3D figures: real lit, self-shadowing clay mannequins rendered with three.js.
 // The figure is built straight from the same 2D joint layout the camera guide uses,
 // so what you see in a pose card is exactly what you match in the camera.
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
-import { layout } from "./poses.js?v=7";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
+import { layout } from "./poses.js?v=8";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -160,6 +162,120 @@ function figure(j, u, mat, f, yaw) {
   }
 }
 
+// ---------- sculpted human models (Mixamo "Michelle" and "Xbot", via the three.js examples) ----------
+// Rendered in one stone-like colour so they read as statues. If they can't load, the simple
+// mannequin above is used instead.
+const MODEL_URL = (n) => `https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/${n}.glb`;
+const TPL = {};
+const STONE = [0xe6d3ba, 0xd8bf9f, 0xeddcc8];
+try {
+  const loader = new GLTFLoader();
+  const [w, m] = await Promise.all(["Michelle", "Xbot"].map((n) => loader.loadAsync(MODEL_URL(n))));
+  TPL.woman = w.scene; TPL.man = m.scene;
+} catch (err) { console.warn("Kadra: 3D people unavailable, using simple figures", err); }
+
+let MAN_YAW = 0; // set if the male model is built facing away from the camera
+const pool = { woman: [], man: [] };
+function instance(kind, slot) {
+  if (!TPL[kind]) return null;
+  if (!pool[kind][slot]) {
+    const root = skClone(TPL[kind]);
+    const bones = {};
+    root.traverse((o) => {
+      if (o.isBone) bones[o.name.replace("mixamorig", "")] = o;
+      if (o.isMesh) {
+        if (/visor/i.test(o.name)) { o.visible = false; return; }
+        const src = o.material;
+        o.material = new THREE.MeshStandardMaterial({
+          color: STONE[slot % STONE.length], roughness: 0.62, metalness: 0,
+          normalMap: src.normalMap || null, normalScale: new THREE.Vector2(0.9, 0.9),
+        });
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      }
+    });
+    const rest = new Map();
+    for (const b of Object.values(bones)) rest.set(b, b.quaternion.clone());
+    // more natural head-to-body proportion for the stylised model
+    if (kind === "woman" && bones.Head) bones.Head.scale.setScalar(0.8);
+    pool[kind][slot] = { root, bones, rest };
+  }
+  return pool[kind][slot];
+}
+
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion();
+/** Rotate `bone` so the direction from it to `child` points along `dir` (world space). */
+function aim(root, bone, child, dir) {
+  if (!bone || !child || dir.lengthSq() < 1e-9) return;
+  root.updateMatrixWorld(true);
+  bone.getWorldPosition(_a); child.getWorldPosition(_b);
+  const cur = _b.sub(_a).normalize();
+  _q.setFromUnitVectors(cur, dir.clone().normalize());
+  const world = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(_q);
+  bone.parent.getWorldQuaternion(_p);
+  bone.quaternion.copy(_p.invert().multiply(world));
+}
+
+/** 3D target points for a figure: the 2D layout joints plus a depth estimate. */
+function targets(j, u, f, yaw) {
+  const sinY = Math.sin(yaw), sc = f.scale || 1;
+  const T = {};
+  const neck = v3(j.neck), root = v3(j.root);
+  const up = new THREE.Vector3().subVectors(neck, root).normalize();
+  const halfW = u * (0.105 * sc + 0.022) * Math.cos(yaw) + u * 0.078 * Math.abs(sinY);
+  const inTorso = (p) => {
+    const d = new THREE.Vector3().subVectors(v3(p), root);
+    const ly = d.dot(up) / (neck.distanceTo(root) || 1);
+    return ly > -0.3 && ly < 1.05 && Math.abs(d.x) < halfW * 0.92;
+  };
+  const hd = [j.nose[0] - j.neck[0], j.nose[1] - j.neck[1]], hl = Math.hypot(...hd) || 1;
+  const hc2 = [j.nose[0] + hd[0] / hl * u * 0.028, j.nose[1] + hd[1] / hl * u * 0.028];
+  T.root = root; T.neck = neck; T.head = v3(hc2);
+  for (const s of ["left", "right"]) {
+    const side = s === "left" ? -1 : 1;
+    const zL = side * u * 0.012 - side * u * 0.07 * sc * sinY;
+    T[s + "Hip"] = v3(j[s + "Hip"], zL); T[s + "Knee"] = v3(j[s + "Knee"], zL); T[s + "Ankle"] = v3(j[s + "Ankle"], zL);
+    const zS = -side * u * 0.105 * sc * sinY;
+    const zE = inTorso(j[s + "Elbow"]) ? u * 0.1 : zS;
+    const nearHead = Math.hypot(j[s + "Wrist"][0] - hc2[0], j[s + "Wrist"][1] - hc2[1]) < u * 0.085;
+    const zW = inTorso(j[s + "Wrist"]) ? u * 0.12 : nearHead ? u * 0.05 : zE * 0.6;
+    T[s + "Shoulder"] = v3(j[s + "Shoulder"], zS); T[s + "Elbow"] = v3(j[s + "Elbow"], zE); T[s + "Wrist"] = v3(j[s + "Wrist"], zW);
+  }
+  return T;
+}
+
+const dist = (a, b) => a.distanceTo(b);
+/** Poses a sculpted person to match the figure. Returns false if no model is available. */
+function person(kind, slot, j, u, f, yaw) {
+  const P = instance(kind, slot);
+  if (!P) return false;
+  const { root, bones: B, rest } = P;
+  for (const [b, q] of rest) b.quaternion.copy(q);
+  root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1);
+  root.updateMatrixWorld(true);
+  const T = targets(j, u, f, yaw);
+  const w = (n) => B[n].getWorldPosition(new THREE.Vector3());
+  // scale: match spine + leg length of the guide
+  const mSpine = dist(w("Hips"), w("Neck")), mLeg = dist(w("RightUpLeg"), w("RightLeg")) + dist(w("RightLeg"), w("RightFoot"));
+  const tSpine = dist(T.root, T.neck), tLeg = (dist(T.leftHip, T.leftKnee) + dist(T.leftKnee, T.leftAnkle) + dist(T.rightHip, T.rightKnee) + dist(T.rightKnee, T.rightAnkle)) / 2;
+  root.scale.setScalar((tSpine + tLeg) / (mSpine + mLeg));
+  root.rotation.y = yaw + (kind === "man" ? MAN_YAW : 0);
+  root.updateMatrixWorld(true);
+  root.position.add(new THREE.Vector3().subVectors(T.root, w("Hips")));
+  const d = (a, b) => new THREE.Vector3().subVectors(T[b], T[a]);
+  aim(root, B.Spine, B.Neck, d("root", "neck"));
+  aim(root, B.Neck, B.Head, d("neck", "head"));
+  // the model faces the camera, so screen-left limbs are its anatomical right side
+  for (const [s, M] of [["left", "Right"], ["right", "Left"]]) {
+    aim(root, B[M + "Arm"], B[M + "ForeArm"], d(s + "Shoulder", s + "Elbow"));
+    aim(root, B[M + "ForeArm"], B[M + "Hand"], d(s + "Elbow", s + "Wrist"));
+    aim(root, B[M + "UpLeg"], B[M + "Leg"], d(s + "Hip", s + "Knee"));
+    aim(root, B[M + "Leg"], B[M + "Foot"], d(s + "Knee", s + "Ankle"));
+  }
+  group.add(root);
+  return true;
+}
+export const hasPeople = () => !!TPL.woman;
+
 function clearGroup() {
   for (let i = group.children.length - 1; i >= 0; i--) group.remove(group.children[i]);
 }
@@ -175,11 +291,11 @@ export function renderFigures(pose, W, H, opts = {}) {
     const dir = pose.figures.length > 1 ? (f.x < 0.5 ? 1 : -1) : 1;
     const yaw = Math.acos(Math.max(0.2, Math.min(1, 1 - 0.75 * (f.turn || 0)))) * dir;
     const start = group.children.length;
-    figure(j, L.unit, mats[i % mats.length], f, yaw);
+    const kind = pose.figures.length > 1 && i % 2 === 1 ? "man" : "woman";
+    if (opts.simple || !person(kind, i, j, L.unit, f, yaw)) figure(j, L.unit, mats[i % mats.length], f, yaw);
     for (let k = start; k < group.children.length; k++) group.children[k].position.z -= i * L.unit * 0.16;
   });
-  const box = new THREE.Box3().setFromObject(group);
-  const cx = (box.min.x + box.max.x) / 2 || W / 2;
+  const cx = L.figures.reduce((a, j) => a + j.root[0], 0) / L.figures.length || W / 2;
   pivot.position.set(cx, 0, 0); group.position.set(-cx, 0, 0);
   pivot.rotation.y = opts.spin || 0;
   renderer.setSize(W, H, false);
