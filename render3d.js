@@ -1,0 +1,185 @@
+﻿// Kadra 3D figures: real lit, self-shadowing clay mannequins rendered with three.js.
+// The figure is built straight from the same 2D joint layout the camera guide uses,
+// so what you see in a pose card is exactly what you match in the camera.
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
+import { layout } from "./poses.js?v=6";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.98;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+const cam = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
+cam.position.set(0, 0, 2000);
+
+scene.add(new THREE.HemisphereLight(0xfff1e0, 0x6a5444, 0.8));
+const key = new THREE.DirectionalLight(0xffeed6, 2.3);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+key.shadow.bias = -0.0004;
+key.shadow.radius = 4;
+scene.add(key, key.target);
+const fill = new THREE.DirectionalLight(0xdfe7ff, 0.55);
+scene.add(fill, fill.target);
+const rim = new THREE.DirectionalLight(0xffffff, 1.1);
+scene.add(rim, rim.target);
+
+const CLAYS = [
+  { body: 0xe0c6a6, hair: 0xa9805a },
+  { body: 0xcfa983, hair: 0x5a3e2c },
+  { body: 0xe9d3bf, hair: 0x8f6b4e },
+];
+const mats = CLAYS.map((c) => ({
+  body: new THREE.MeshStandardMaterial({ color: c.body, roughness: 0.52, metalness: 0 }),
+  hair: new THREE.MeshStandardMaterial({ color: c.hair, roughness: 0.72, metalness: 0 }),
+}));
+
+const SPHERE = new THREE.SphereGeometry(1, 32, 22);
+const CAP = new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.56);
+const cylCache = new Map();
+function cyl(ra, rb) {
+  const k = ra + ":" + rb;
+  if (!cylCache.has(k)) cylCache.set(k, new THREE.CylinderGeometry(rb, ra, 1, 28, 1, true));
+  return cylCache.get(k);
+}
+// Torso: a lathe profile from the crotch (y<0) up to the base of the neck (y≈1.07).
+const TORSO = (() => {
+  const prof = [[0, -0.2], [0.42, -0.175], [0.64, -0.11], [0.71, 0.0], [0.67, 0.14], [0.56, 0.33], [0.57, 0.46], [0.73, 0.64], [0.86, 0.8], [0.9, 0.9], [0.78, 0.98], [0.45, 1.04], [0.28, 1.075], [0, 1.085]];
+  const pts = prof.map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(pts, 40);
+  g.computeVertexNormals();
+  return g;
+})();
+
+const group = new THREE.Group();
+scene.add(group);
+const v3 = (p, z = 0) => new THREE.Vector3(p[0], -p[1], z);
+const Y = new THREE.Vector3(0, 1, 0);
+
+function mesh(geo, mat) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = true; m.receiveShadow = true;
+  group.add(m);
+  return m;
+}
+function ball(c, rx, ry, rz, mat, quat) {
+  const m = mesh(SPHERE, mat);
+  m.position.copy(c); m.scale.set(rx, ry, rz);
+  if (quat) m.quaternion.copy(quat);
+  return m;
+}
+function limb(a, b, ra, rb, u, mat) {
+  const d = new THREE.Vector3().subVectors(b, a), L = d.length() || 1;
+  const m = mesh(cyl(ra, rb), mat);
+  m.position.copy(a).addScaledVector(d, 0.5);
+  m.scale.set(u, L, u);
+  m.quaternion.setFromUnitVectors(Y, d.normalize());
+  ball(a, ra * u, ra * u, ra * u, mat);
+  ball(b, rb * u, rb * u, rb * u, mat);
+}
+
+function figure(j, u, mat, f, yaw) {
+  const sinY = Math.sin(yaw), cosY = Math.cos(yaw), sc = f.scale || 1;
+  const fwd = new THREE.Vector3(sinY, 0, cosY);           // where the body faces
+  const yawQ = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
+  const neck = v3(j.neck), root = v3(j.root);
+  const spine = new THREE.Vector3().subVectors(neck, root);
+  const spineLen = spine.length() || 1;
+  const up = spine.clone().normalize();
+  const sx = new THREE.Vector3().subVectors(v3(j.rightShoulder), v3(j.leftShoulder));
+  const halfW = u * (0.105 * sc + 0.022);
+  const X = sx.clone().addScaledVector(up, -sx.dot(up)).normalize();
+  if (!isFinite(X.x) || X.lengthSq() < 0.5) X.set(1, 0, 0);
+  const Z = new THREE.Vector3().crossVectors(X, up).normalize();
+  const basis = new THREE.Matrix4().makeBasis(X, up, Z);
+  const tq = new THREE.Quaternion().setFromRotationMatrix(basis);
+
+  // where the torso is, to bring crossing arms in front of the body
+  const inTorso = (p) => {
+    const d = new THREE.Vector3().subVectors(v3(p), root);
+    const lx = d.dot(X), ly = d.dot(up) / spineLen;
+    return ly > -0.3 && ly < 1.05 && Math.abs(lx) < (halfW * cosY + u * 0.078 * Math.abs(sinY)) * 0.92;
+  };
+  const inHead = (p, hc) => Math.hypot(p[0] - hc[0], p[1] - hc[1]) < u * 0.085;
+
+  // torso
+  const t = mesh(TORSO, mat.body);
+  t.position.copy(root);
+  t.quaternion.copy(tq).multiply(yawQ);
+  t.scale.set(halfW, spineLen, u * 0.078);
+
+  // legs
+  for (const s of ["left", "right"]) {
+    const side = s === "left" ? -1 : 1;
+    const zoff = side * u * 0.012 - side * u * 0.07 * sc * sinY;
+    const hip = v3(j[s + "Hip"], zoff).addScaledVector(X, (s === "left" ? -1 : 1) * u * 0.008), knee = v3(j[s + "Knee"], zoff), ank = v3(j[s + "Ankle"], zoff);
+    limb(hip, knee, 0.05, 0.033, u, mat.body);
+    limb(knee, ank, 0.033, 0.021, u, mat.body);
+    const foot = ank.clone().add(new THREE.Vector3(0, -u * 0.016, 0)).addScaledVector(fwd, u * 0.03);
+    ball(foot, u * 0.026, u * 0.017, u * 0.05, mat.body, yawQ);
+  }
+
+  // neck + head
+  const hd = [j.nose[0] - j.neck[0], j.nose[1] - j.neck[1]];
+  const hl = Math.hypot(...hd) || 1;
+  const hc2 = [j.nose[0] + hd[0] / hl * u * 0.028, j.nose[1] + hd[1] / hl * u * 0.028];
+  const hc = v3(hc2);
+  limb(neck.clone().addScaledVector(up, -u * 0.02), neck.clone().lerp(hc, 0.5), 0.03, 0.026, u, mat.body);
+  const hq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(hd[0], -hd[1], 0).normalize()).multiply(yawQ);
+  ball(hc, u * 0.056, u * 0.07, u * 0.062, mat.body, hq);
+  // sculpted hair: a cap tipped back, plus a low bun behind
+  const cap = mesh(CAP, mat.hair);
+  cap.position.copy(hc).addScaledVector(fwd, -u * 0.006);
+  cap.scale.set(u * 0.063, u * 0.078, u * 0.07);
+  cap.quaternion.copy(hq).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
+  const bun = new THREE.Vector3(0, u * 0.05, -u * 0.055).applyQuaternion(hq).add(hc);
+  ball(bun, u * 0.03, u * 0.03, u * 0.03, mat.hair);
+
+  // arms
+  for (const s of ["left", "right"]) {
+    const zS = (s === "left" ? 1 : -1) * u * 0.105 * sc * sinY;
+    const zE = inTorso(j[s + "Elbow"]) ? u * 0.095 : zS;
+    const zW = inTorso(j[s + "Wrist"]) ? u * 0.11 : inHead(j[s + "Wrist"], hc2) ? u * 0.05 : zE * 0.6;
+    const sh = v3(j[s + "Shoulder"], zS), el = v3(j[s + "Elbow"], zE), wr = v3(j[s + "Wrist"], zW);
+    ball(sh.clone().addScaledVector(up, -u * 0.008), u * 0.034, u * 0.034, u * 0.034, mat.body);
+    limb(sh, el, 0.031, 0.023, u, mat.body);
+    limb(el, wr, 0.023, 0.017, u, mat.body);
+    const fa = new THREE.Vector3().subVectors(wr, el).normalize();
+    ball(wr.clone().addScaledVector(fa, u * 0.024), u * 0.019, u * 0.031, u * 0.013, mat.body, new THREE.Quaternion().setFromUnitVectors(Y, fa));
+  }
+}
+
+function clearGroup() {
+  for (let i = group.children.length - 1; i >= 0; i--) group.remove(group.children[i]);
+}
+
+/** Renders the pose's figures into a transparent W×H canvas (returned; valid until the next call). */
+export function renderFigures(pose, W, H) {
+  const L = layout(pose, W, H);
+  clearGroup();
+  L.figures.forEach((j, i) => {
+    const f = pose.figures[i];
+    // turned figures face the middle of the frame (their partner); solo turns face right
+    const dir = pose.figures.length > 1 ? (f.x < 0.5 ? 1 : -1) : 1;
+    const yaw = Math.acos(Math.max(0.2, Math.min(1, 1 - 0.75 * (f.turn || 0)))) * dir;
+    const start = group.children.length;
+    figure(j, L.unit, mats[i % mats.length], f, yaw);
+    for (let k = start; k < group.children.length; k++) group.children[k].position.z -= i * L.unit * 0.16;
+  });
+  renderer.setSize(W, H, false);
+  cam.left = 0; cam.right = W; cam.top = 0; cam.bottom = -H; cam.updateProjectionMatrix();
+  const c = new THREE.Vector3(W / 2, -H / 2, 0), D = Math.max(W, H);
+  key.target.position.copy(c); key.position.copy(c).add(new THREE.Vector3(-0.5, 0.75, 0.9).multiplyScalar(D));
+  const sc = key.shadow.camera;
+  sc.left = -D; sc.right = D; sc.top = D; sc.bottom = -D; sc.near = 1; sc.far = D * 4; sc.updateProjectionMatrix();
+  key.shadow.normalBias = L.unit * 0.004;
+  fill.target.position.copy(c); fill.position.copy(c).add(new THREE.Vector3(0.8, 0.1, 0.6).multiplyScalar(D));
+  rim.target.position.copy(c); rim.position.copy(c).add(new THREE.Vector3(0.4, 0.6, -0.9).multiplyScalar(D));
+  renderer.render(scene, cam);
+  return renderer.domElement;
+}

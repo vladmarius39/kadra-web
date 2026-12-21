@@ -1,6 +1,6 @@
-﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=5";
-import { drawMannequin, drawScene } from "./mannequin.js?v=5";
-import { TONES, applyTone } from "./tones.js?v=5";
+﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=6";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=6";
+import { TONES, applyTone } from "./tones.js?v=6";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -26,16 +26,71 @@ function toast(msg) {
   setTimeout(() => t.remove(), 1800);
 }
 
-// ---------- artwork ----------
+// ---------- artwork: 3D figures over real photos (falls back to painted art offline) ----------
+let R3 = null, assetsReady = false;
+const PHOTOS = {
+  beach: ["photo-1769107993668-83447fbc3359", "photo-1596181452905-8036db2c8179"],
+  city: ["photo-1617121346253-43ef95179ac9", "photo-1617634529552-bfa794bf1fc4"],
+  cafe: ["photo-1567880905822-56f8e06fe630", "photo-1613274554329-70f997f5789f"],
+  nature: ["photo-1603492501465-2d1bf970b974", "photo-1780478474257-334344ea3dc7"],
+  home: ["photo-1589459072535-550f4fae08d2", "photo-1571684137408-c9f1dea76e62"],
+  mirror: ["photo-1718894070052-c7ec7c536ac1", "photo-1660324407967-572d05e41def"],
+  night: ["photo-1517328894681-0f5dfabd463c", "photo-1541702467897-41915a07d3a7"],
+  dinner: ["photo-1636405189493-181ecf851006", "photo-1777709350744-cc5bff90929f"],
+  travel: ["photo-1602521519815-85c4548bff5e", "photo-1633106237908-1d73ab41272f"],
+};
+const BG = {};
+const photoUrl = (id) => `https://images.unsplash.com/${id}?w=720&h=960&fit=crop&crop=entropy&q=70&auto=format`;
+const loadImg = (src) => new Promise((res) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+const hash = (s) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+function photoFor(p) { const l = (BG[p.spots[0]] || []).filter(Boolean); return l.length ? l[hash(p.id) % l.length] : null; }
+function drawCover(ctx, img, W, H) {
+  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+  ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+}
+function drawBackground(ctx, p, W, H) {
+  const img = photoFor(p);
+  if (!img) { drawScene(ctx, p.spots[0], W, H, p.id); return; }
+  drawCover(ctx, img, W, H);
+  const g = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.2)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+/** Draws the figure(s) of a pose: real 3D when available, painted 2D otherwise. */
+function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true } = {}) {
+  if (R3) {
+    try {
+      const c = R3.renderFigures(p, W, H);
+      ctx.save(); ctx.globalAlpha = alpha;
+      if (shadow) drawGroundShadow(ctx, p, W, H);
+      ctx.drawImage(c, 0, 0);
+      ctx.restore();
+      return;
+    } catch (err) { console.warn("3D off:", err); R3 = null; }
+  }
+  drawMannequin(ctx, p, W, H, { alpha, shadow });
+}
 const artCache = {};
 function art(pose) {
   if (artCache[pose.id]) return artCache[pose.id];
   const c = document.createElement("canvas");
-  c.width = 360; c.height = 480;
+  c.width = 420; c.height = 560;
   const ctx = c.getContext("2d");
-  drawScene(ctx, pose.spots[0], 360, 480, pose.id);
-  drawMannequin(ctx, pose, 360, 480);
+  drawBackground(ctx, pose, 420, 560);
+  drawFigure(ctx, pose, 420, 560);
   return (artCache[pose.id] = c.toDataURL("image/jpeg", 0.86));
+}
+/** Cached figure-only layer (camera and Spot overlays). */
+const figCache = new Map();
+function figureLayer(p, W, H) {
+  const k = p.id + ":" + W + "x" + H;
+  if (!figCache.has(k)) {
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    drawFigure(c.getContext("2d"), p, W, H, { shadow: false });
+    figCache.set(k, c);
+    if (figCache.size > 6) figCache.delete(figCache.keys().next().value);
+  }
+  return figCache.get(k);
 }
 
 // ---------- live figures: the mannequin breathes and sways gently ----------
@@ -52,7 +107,7 @@ function swayed(p, k) {
 let liveLast = 0;
 function liveTick(t) {
   requestAnimationFrame(liveTick);
-  if (t - liveLast < 33) return;
+  if (t - liveLast < 33 || document.hidden) return;
   liveLast = t;
   const list = document.querySelectorAll("canvas[data-live]");
   if (!list.length) return;
@@ -61,18 +116,17 @@ function liveTick(t) {
     const p = byId[cv.dataset.live]; if (!p || !cv.clientWidth) continue;
     const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    const key = p.id + W + "x" + H;
+    const key = p.id + W + "x" + H + (assetsReady ? "r" : "");
     let bg = sceneCache.get(key);
-    if (!bg) { bg = document.createElement("canvas"); bg.width = W; bg.height = H; drawScene(bg.getContext("2d"), p.spots[0], W, H, p.id); sceneCache.set(key, bg); if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value); }
+    if (!bg) { bg = document.createElement("canvas"); bg.width = W; bg.height = H; drawBackground(bg.getContext("2d"), p, W, H); sceneCache.set(key, bg); if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value); }
     const ctx = cv.getContext("2d");
     const z = 1.03 + Math.sin(k * 0.35) * 0.02;
     ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2 + Math.sin(k * 0.27) * W * 0.008, -H / 2);
     ctx.drawImage(bg, 0, 0); ctx.restore();
-    drawMannequin(ctx, swayed(p, k), W, H);
+    drawFigure(ctx, swayed(p, k), W, H);
   }
 }
-requestAnimationFrame(liveTick);
-const dots = (n) => `<div class="dots">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}<span>${["Easy", "Medium", "Tricky"][n - 1]}</span></div>`;
+requestAnimationFrame(liveTick);const dots = (n) => `<div class="dots">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}<span>${["Easy", "Medium", "Tricky"][n - 1]}</span></div>`;
 const isFav = (id) => S.favs.includes(id);
 function toggleFav(id) { S.favs = isFav(id) ? S.favs.filter((x) => x !== id) : [...S.favs, id]; save(); }
 
@@ -157,7 +211,7 @@ function profileView() {
     <h3 style="margin-top:26px">Kadra</h3>
     <div class="card"><button class="set" style="width:100%" data-install>Add Kadra to your Home Screen</button>
       <button class="set" style="width:100%" data-ideas>Ideas &amp; wishes</button>
-      <button class="set" style="width:100%" data-intro>Show the intro again</button><div class="set"><span>Version</span><span class="muted">Web 2.0</span></div></div>`;
+      <button class="set" style="width:100%" data-intro>Show the intro again</button><div class="set"><span>Version</span><span class="muted">Web 3.0</span></div><div class="set"><span>Background photos</span><span class="muted">Unsplash</span></div></div>`;
 }
 
 // ---------- pose detail ----------
@@ -638,7 +692,9 @@ function drawOverlay(cw, ch) {
   if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
-  drawMannequin(ctx, C.pose, cv.width, cv.height, { alpha: C.score >= S.sens ? 0.22 : 0.42, shadow: false });
+  ctx.globalAlpha = C.score >= S.sens ? 0.22 : 0.45;
+  ctx.drawImage(figureLayer(C.pose, cv.width, cv.height), 0, 0);
+  ctx.globalAlpha = 1;
   ctx.globalAlpha = C.score >= S.sens ? 0.5 : 1;
   drawPose(ctx, C.pose, cv.width, cv.height, { highlight: C.highlight, outlineWidth: 2.5 * dpr, fillAlpha: 0 });
   ctx.globalAlpha = 1;
@@ -801,7 +857,8 @@ function spotOverlay(ctx, W, H, scale) {
   ctx.translate(W / 2 + SP.tx * scale, H / 2 + SP.ty * scale);
   ctx.scale(SP.sc, SP.sc);
   ctx.translate(-W / 2, -H / 2);
-  drawMannequin(ctx, SP.pose, W, H, { alpha: 0.9 });
+  drawGroundShadow(ctx, SP.pose, W, H);
+  ctx.drawImage(figureLayer(SP.pose, W, H), 0, 0);
   ctx.restore();
 }
 
@@ -929,6 +986,16 @@ document.addEventListener("visibilitychange", () => {
   else if (!document.hidden && $("#cam") && !C.stream && !$("#review")) startStream();
 });
 
-applyTheme();
-render();
-if (!S.onboarded || !S.plan) onboarding();
+async function boot() {
+  applyTheme();
+  $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
+  const three = import("./render3d.js?v=6").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
+  const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
+  await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);
+  const late = !assetsReady;
+  render();
+  if (!S.onboarded || !S.plan) onboarding();
+  if (late) all.then(() => { for (const k in artCache) delete artCache[k]; figCache.clear(); if (!$("#cam") && !$("#layer").innerHTML) render(); });
+}
+boot();

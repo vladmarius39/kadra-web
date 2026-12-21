@@ -1,5 +1,5 @@
 ﻿// Kadra mannequin: a shaded, sculpted clay figure + painted scenes for each kind of place.
-import { layout } from "./poses.js?v=5";
+import { layout } from "./poses.js?v=6";
 
 const LIGHT = [-0.55, -0.83]; // light comes from the upper left
 const CLAYS = [
@@ -131,6 +131,21 @@ function figure(ctx, j, u, showLegs) {
   }
 }
 
+function groundShadow(ctx, pose, L) {
+  if (pose.framing !== "full") return;
+  const u = L.unit;
+  for (const j of L.figures) {
+    const fy = Math.max(j.leftAnkle[1], j.rightAnkle[1]) + u * 0.03;
+    const fx = (j.leftAnkle[0] + j.rightAnkle[0]) / 2;
+    const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, u * 0.2);
+    g.addColorStop(0, "rgba(40,28,18,.38)"); g.addColorStop(1, "rgba(40,28,18,0)");
+    ctx.save(); ctx.translate(fx, fy); ctx.scale(1, 0.22); ctx.translate(-fx, -fy);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy, u * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+}
+/** Soft contact shadow under the feet (full-body poses). */
+export function drawGroundShadow(ctx, pose, W, H) { groundShadow(ctx, pose, layout(pose, W, H)); }
+
 /** Draws the sculpted mannequin(s) for a pose. */
 export function drawMannequin(ctx, pose, W, H, opts = {}) {
   const { shadow = true, alpha = 1 } = opts;
@@ -138,16 +153,8 @@ export function drawMannequin(ctx, pose, W, H, opts = {}) {
   const u = L.unit;
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (shadow && pose.framing === "full") {
-    for (const j of L.figures) {
-      const fy = Math.max(j.leftAnkle[1], j.rightAnkle[1]) + u * 0.03;
-      const fx = (j.leftAnkle[0] + j.rightAnkle[0]) / 2;
-      const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, u * 0.2);
-      g.addColorStop(0, "rgba(40,28,18,.32)"); g.addColorStop(1, "rgba(40,28,18,0)");
-      ctx.save(); ctx.translate(fx, fy); ctx.scale(1, 0.22); ctx.translate(-fx, -fy);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy, u * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    }
-  }
+  if (shadow) groundShadow(ctx, pose, L);
+
   // soft contact glow so the figure separates from busy backgrounds
   ctx.shadowColor = "rgba(60,40,25,.28)"; ctx.shadowBlur = u * 0.04; ctx.shadowOffsetX = u * 0.012; ctx.shadowOffsetY = u * 0.016;
   L.figures.forEach((j, i) => { CLAY = CLAYS[i % CLAYS.length]; figure(ctx, j, u, true); });
