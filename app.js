@@ -1,4 +1,4 @@
-import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js";
+﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js";
 import { TONES, applyTone } from "./tones.js";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
@@ -59,12 +59,13 @@ function poseCard(p) {
 // ---------- tabs ----------
 const ICONS = {
   poses: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="4.5" r="2.2"/><path d="M12 8v7M8 10l4-1 4 1M10 21l2-6 2 6"/></svg>',
+  spot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3.5"/></svg>',
   boards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
   profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3.2"/><path d="M6 18.5c1.5-2.2 3.6-3.2 6-3.2s4.5 1 6 3.2"/></svg>',
 };
 
 function renderTabs() {
-  $("#tabbar").innerHTML = ["poses", "boards", "profile"].map((t) =>
+  $("#tabbar").innerHTML = ["poses", "spot", "boards", "profile"].map((t) =>
     `<button class="${t === tab ? "on" : ""}" data-tab="${t}">${ICONS[t]}${t[0].toUpperCase() + t.slice(1)}</button>`).join("");
 }
 
@@ -72,6 +73,7 @@ function render() {
   renderTabs();
   const m = $("#main");
   if (tab === "poses") m.innerHTML = posesView();
+  else if (tab === "spot") { m.innerHTML = spotView(); afterSpot(); }
   else if (tab === "boards") m.innerHTML = boardsView();
   else m.innerHTML = profileView();
 }
@@ -107,7 +109,7 @@ function boardsView() {
 
 function profileView() {
   const sw = (key, label) => `<div class="set"><span>${label}</span><button class="sw ${S[key] ? "on" : ""}" data-toggle="${key}"></button></div>`;
-  const themes = { linen: ["#F6F1EA", "#C2643B", "#1E1B18"], midnight: ["#101114", "#E9A15B", "#F3F1EE"], sage: ["#EEF1EA", "#4F7A5A", "#1C2219"] };
+  const themes = { linen: ["#F6F1EA", "#C2643B", "#1E1B18"], blush: ["#F8EDEE", "#B9576D", "#2A1D20"], midnight: ["#101114", "#E9A15B", "#F3F1EE"], sage: ["#EEF1EA", "#4F7A5A", "#1C2219"] };
   return `<h1 class="serif">Profile</h1>
     <h3>Look</h3>
     <div class="themes">${Object.entries(themes).map(([k, [bg, ac, tx]]) => `<button class="${S.theme === k ? "on" : ""}" data-theme="${k}">
@@ -122,6 +124,7 @@ function profileView() {
     <div class="card"><div class="set">No account, no sign-up</div><div class="set">Pose detection runs on your phone</div><div class="set">Photos are saved only where you choose</div></div>
     <h3 style="margin-top:26px">Kadra</h3>
     <div class="card"><button class="set" style="width:100%" data-install>Add Kadra to your Home Screen</button>
+      <button class="set" style="width:100%" data-ideas>Ideas &amp; wishes</button>
       <button class="set" style="width:100%" data-intro>Show the intro again</button><div class="set"><span>Version</span><span class="muted">Web 1.0</span></div></div>`;
 }
 
@@ -193,7 +196,7 @@ function openBoard(key) {
 // ---------- onboarding ----------
 function onboarding() {
   const slides = [
-    ["Never wonder<br>how to stand", "Forty poses for solo shots, couples and friends — in cafés, cities, beaches and at home.", "easy-lean"],
+    ["Never wonder<br>how to stand", "65 poses for solo shots, couples and friends — in cafés, cities, beaches and at home.", "easy-lean"],
     ["Match the<br>outline", "A soft mannequin sits over your camera. Your match score and gentle tips guide you into the pose.", "hair-touch"],
     ["It shoots<br>for you", "Hold the pose and Kadra takes the photo. No timer, no running back and forth.", "sunset-reach"],
   ];
@@ -507,13 +510,143 @@ function openReview(src) {
   });
 }
 
+// ---------- spot preview ----------
+const SP = { img: null, spot: null, pose: byId["hand-on-hip"], tx: 0, ty: 0, sc: 1 };
+
+function spotView() {
+  if (!SP.img) {
+    return `<h1 class="serif">See it there first</h1>
+      <p class="muted small">Snap the empty spot. Kadra places the pose in the scene, so you know which one fits before you shoot.</p>
+      <div style="position:relative;margin:18px 0"><img src="${art(byId["landmark-point"])}" style="width:100%;border-radius:26px;display:block;opacity:.9"></div>
+      <label class="btn" style="margin-bottom:12px">📷 Photograph the spot<input type="file" accept="image/*" capture="environment" data-spotfile hidden></label>
+      <label class="btn alt">🖼 Choose from library<input type="file" accept="image/*" data-spotfile hidden></label>`;
+  }
+  const list = POSES.filter((p) => !SP.spot || p.spots.includes(SP.spot));
+  return `<h1 class="serif">See it there first</h1>
+    <div id="spotStage" style="position:relative;aspect-ratio:3/4;border-radius:26px;overflow:hidden;margin-top:12px;background:#111">
+      <img src="${SP.img}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+      <canvas id="spotCv" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none"></canvas>
+      <div style="position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.4);color:#fff;font-size:12px;padding:5px 12px;border-radius:99px;white-space:nowrap;pointer-events:none">Drag to move · pinch to resize</div>
+    </div>
+    <div class="muted small" style="margin-top:14px">What kind of place is it?</div>
+    <div class="chips">${chip("Any", !SP.spot, "sp:")}${Object.entries(SPOTS).map(([k, v]) => chip(v.title, SP.spot === k, "sp:" + k)).join("")}</div>
+    <div class="strip" style="padding:10px 0">${list.map((p) => `<img src="${art(p)}" data-spotpose="${p.id}" class="${p.id === SP.pose.id ? "on" : ""}" style="border-color:${p.id === SP.pose.id ? "var(--accent)" : "transparent"}">`).join("")}</div>
+    <div style="font-weight:600;margin-bottom:12px">${esc(SP.pose.name)} <span class="muted small">· ${GROUPS[SP.pose.group]}</span></div>
+    <div class="row"><button class="btn alt" data-spotsave>Save preview</button><button class="btn" data-shoot="${SP.pose.id}">📷 Shoot here</button></div>
+    <button class="muted small" style="display:block;margin:16px auto 0" data-spotreset>Use another photo</button>`;
+}
+
+function drawSpot() {
+  const cv = $("#spotCv"); if (!cv) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  spotOverlay(ctx, W, H, dpr);
+}
+
+function spotOverlay(ctx, W, H, scale) {
+  ctx.save();
+  ctx.translate(W / 2 + SP.tx * scale, H / 2 + SP.ty * scale);
+  ctx.scale(SP.sc, SP.sc);
+  ctx.translate(-W / 2, -H / 2);
+  drawPose(ctx, SP.pose, W, H, { outlineWidth: 2.5 * scale, fillAlpha: 0.35 });
+  ctx.restore();
+}
+
+function afterSpot() {
+  const cv = $("#spotCv"); if (!cv) return;
+  requestAnimationFrame(drawSpot);
+  const pts = new Map();
+  let startDist = 0, startSc = 1;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  cv.addEventListener("pointerdown", (e) => {
+    cv.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { startDist = dist(); startSc = SP.sc; }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const p = pts.get(e.pointerId); if (!p) return;
+    if (pts.size === 1) { SP.tx += e.clientX - p.x; SP.ty += e.clientY - p.y; }
+    p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2 && startDist) SP.sc = Math.max(0.3, Math.min(3, startSc * dist() / startDist));
+    drawSpot();
+  });
+  const up = (e) => { pts.delete(e.pointerId); startDist = 0; };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); SP.sc = Math.max(0.3, Math.min(3, SP.sc * (e.deltaY < 0 ? 1.08 : 0.92))); drawSpot(); }, { passive: false });
+}
+
+function loadSpotFile(file) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 2048 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    SP.img = c.toDataURL("image/jpeg", 0.9);
+    SP.tx = 0; SP.ty = 0; SP.sc = 1;
+    URL.revokeObjectURL(url);
+    render();
+  };
+  img.src = url;
+}
+
+async function saveSpot() {
+  const stage = $("#spotStage"), img = stage.querySelector("img");
+  const W = 1080, H = 1440;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+  ctx.drawImage(img, (W - img.naturalWidth * s) / 2, (H - img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+  spotOverlay(ctx, W, H, W / stage.clientWidth);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+  const file = new File([blob], `kadra-spot-${Date.now()}.jpg`, { type: "image/jpeg" });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch {} }
+  else { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); toast("Saved"); }
+}
+
+// ---------- ideas ----------
+function openIdeas() {
+  const m = document.createElement("div");
+  m.className = "modal";
+  m.innerHTML = `<div class="panel"><div class="topbar"><b>Ideas &amp; wishes</b><button class="iconbtn" data-iclose>✕</button></div>
+    <p class="muted small">Missing a pose or a feature? Write it here and send it.</p>
+    <textarea id="idea" rows="5" style="width:100%;padding:14px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit" placeholder="I'd love a pose for…"></textarea>
+    <button class="btn" style="margin-top:14px" data-isend>Send</button></div>`;
+  m.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (e.target === m || b?.dataset.iclose !== undefined) { m.remove(); return; }
+    if (b?.dataset.isend !== undefined) {
+      const text = $("#idea", m).value.trim();
+      if (!text) return;
+      const msg = `Kadra idea: ${text}`;
+      if (navigator.share) { try { await navigator.share({ text: msg }); } catch {} }
+      else { await navigator.clipboard?.writeText(msg); toast("Copied — paste it in a message"); }
+      m.remove();
+    }
+  });
+  document.body.appendChild(m);
+}
+
 // ---------- events ----------
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("button, img[data-camPose]");
+  const b = e.target.closest("button, img[data-camPose], img[data-spotpose]");
   if (!b) return;
   const d = b.dataset;
   if (d.tab) { tab = d.tab; $("#main").scrollTop = 0; render(); }
-  else if (d.filter) { const [k, v] = d.filter.split(":"); if (k === "g") fGroup = v || null; else fSpot = v || null; render(); }
+  else if (d.filter) {
+    const [k, v] = d.filter.split(":");
+    if (k === "g") fGroup = v || null; else if (k === "sp") SP.spot = v || null; else fSpot = v || null;
+    if (k === "sp") { const list = POSES.filter((p) => !SP.spot || p.spots.includes(SP.spot)); if (!list.includes(SP.pose)) SP.pose = list[0] || SP.pose; }
+    render();
+  }
+  else if (d.spotpose) { SP.pose = byId[d.spotpose]; render(); }
+  else if (d.spotsave !== undefined) saveSpot();
+  else if (d.spotreset !== undefined) { SP.img = null; render(); }
+  else if (d.ideas !== undefined) openIdeas();
   else if (d.fav) { toggleFav(d.fav); render(); if ($("#detail")) openDetail(byId[d.fav]); }
   else if (d.open) openDetail(byId[d.open]);
   else if (d.shoot) openCamera(byId[d.shoot]);
@@ -539,6 +672,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {
   const k = e.target.dataset?.select;
   if (k) { S[k] = +e.target.value; save(); }
+  if (e.target.dataset?.spotfile !== undefined && e.target.files?.[0]) loadSpotFile(e.target.files[0]);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && C.stream) stopStream();
