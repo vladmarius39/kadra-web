@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -12,6 +12,10 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-serif@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/instrument-serif@5/400-italic.css">
 <style>
   :root { --bg:#F6F1EA; --surface:#fff; --alt:#EFE7DC; --text:#1E1B18; --muted:#7A7067; --accent:#C2643B; --soft:#F2D9CB; --border:#E4DACD; }
   [data-theme="midnight"] { --bg:#101114; --surface:#1A1C21; --alt:#23262D; --text:#F3F1EE; --muted:#9A9DA6; --accent:#E9A15B; --soft:#3A2E22; --border:#2C2F36; }
@@ -216,6 +220,33 @@
   .steps2 { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
   .steps2 li { display:flex; gap:14px; align-items:center; padding:14px; border-radius:18px; background:var(--surface); border:1px solid var(--border); font-size:16px; line-height:1.35; }
   .steps2 li b { flex:none; width:32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:15px; }
+
+  /* ================= typography & polish ================= */
+  :root { --serif:"Instrument Serif", "New York", Georgia, serif; --sans:"Inter Variable", -apple-system, "Segoe UI", sans-serif; --shadow:0 1px 2px rgba(40,30,20,.04), 0 8px 24px rgba(40,30,20,.06); }
+  html, body { font-family:var(--sans); font-size:15px; line-height:1.45; letter-spacing:-0.006em; font-feature-settings:"cv11","ss01","ss03"; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+  .serif, h1, h2, .moment b, .polaroid b, .ob input[type=text] { font-family:var(--serif) !important; font-weight:400 !important; letter-spacing:-0.012em; }
+  h1 { font-size:40px; line-height:1.02; margin:8px 0 6px; } h2 { font-size:32px; line-height:1.05; }
+  .obbody h1, .dbody h1 { font-size:38px; line-height:1.04; }
+  h3 { font-family:var(--sans); font-size:13px !important; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  em { font-family:var(--serif); }
+  .small { font-size:13.5px; line-height:1.45; }
+  .card { border-radius:20px; box-shadow:var(--shadow); border-color:color-mix(in srgb, var(--border) 70%, transparent); }
+  .btn { font-weight:600; font-size:16px; letter-spacing:-0.01em; padding:17px; box-shadow:0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); transition:transform .12s; }
+  .btn:active, .chip:active, .pc button:active { transform:scale(.97); }
+  .btn.alt { box-shadow:none; background:var(--surface); border:1px solid var(--border); }
+  .chip { font-size:13.5px; font-weight:500; padding:9px 15px; transition:background .15s, color .15s; }
+  .chip.on { box-shadow:0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent); }
+  .pc img { border-radius:22px; box-shadow:var(--shadow); object-fit:cover; }
+  .pc .name { font-family:var(--serif); font-size:19px; font-weight:400; margin-top:10px; letter-spacing:-0.01em; }
+  .tag { backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); background:rgba(20,15,10,.32); font-weight:500; }
+  .tabbar button { font-size:10.5px; font-weight:500; }
+  .tabbar button.on { font-weight:600; }
+  .iconbtn { box-shadow:var(--shadow); }
+  .note { font-size:14.5px; line-height:1.5; }
+  .steps2 li { font-size:15.5px; box-shadow:var(--shadow); border-color:transparent; }
+  .facts div, .pgrid div, .plan div, .chk, .tile { box-shadow:var(--shadow); border-color:transparent; }
+  .facts b, .pgrid b, .plan b { font-weight:600; letter-spacing:-0.01em; }
+  .count { font-family:var(--serif); font-weight:400; }
 </style>
 </head>
 <body>
