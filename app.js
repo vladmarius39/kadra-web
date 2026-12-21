@@ -83,8 +83,12 @@ function posesView() {
   const solos = POSES.filter((p) => p.group === "solo");
   const pick = solos[day % solos.length];
   const list = POSES.filter((p) => (!fGroup || p.group === fGroup) && (!fSpot || p.spots.includes(fSpot)));
-  return `<h1 class="serif">Kadra</h1>
+  const plan = S.plan ? [...(S.plan.loves || []).map((id) => byId[id]).filter(Boolean), ...planPoses(S.plan)].slice(0, 14) : [];
+  const mom = S.plan && MOMENTS.find((m) => m[0] === S.plan.moment);
+  return `<h1 class="serif">${S.name ? "Hi, " + esc(S.name) : "Kadra"}</h1>
     <div class="muted small">Pick a pose. Match the outline. Kadra takes the shot.</div>
+    ${plan.length ? `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:18px"><b class="serif" style="font-size:19px">Your pose plan</b><span class="muted small">${mom ? mom[1] : ""}</span></div>
+      <div class="strip planrow" style="padding:10px 0 0">${plan.map((p) => `<img src="${art(p)}" data-open="${p.id}">`).join("")}</div>` : ""}
     <button class="card" data-shoot="${pick.id}" style="display:flex;gap:16px;align-items:center;padding:14px;width:100%;margin:18px 0;text-align:left">
       <img src="${art(pick)}" style="width:78px;height:104px;border-radius:16px">
       <div style="flex:1"><div style="font-size:12px;font-weight:700;letter-spacing:1.2px;color:var(--accent)">POSE OF THE DAY</div>
@@ -125,7 +129,7 @@ function profileView() {
     <h3 style="margin-top:26px">Kadra</h3>
     <div class="card"><button class="set" style="width:100%" data-install>Add Kadra to your Home Screen</button>
       <button class="set" style="width:100%" data-ideas>Ideas &amp; wishes</button>
-      <button class="set" style="width:100%" data-intro>Show the intro again</button><div class="set"><span>Version</span><span class="muted">Web 1.0</span></div></div>`;
+      <button class="set" style="width:100%" data-intro>Show the intro again</button><div class="set"><span>Version</span><span class="muted">Web 2.0</span></div></div>`;
 }
 
 // ---------- pose detail ----------
@@ -193,35 +197,252 @@ function openBoard(key) {
     ${poses.length ? `<div class="grid">${poses.map(poseCard).join("")}</div>` : '<p class="muted" style="text-align:center;padding:60px 0">Nothing here yet.<br>Open a pose and tap ⊕ to add it.</p>'}</div>`;
 }
 
-// ---------- onboarding ----------
+// ---------- onboarding v2: a short quiz that builds a personal pose plan ----------
+const MOODS = [["😬", "Awkward", "I never know what to do"], ["🧍", "Stiff", "I freeze when it clicks"], ["🙂", "Okay", "Fine, could be better"], ["😍", "Love it", "I just want new ideas"]];
+const HARD = [["🙌", "My hands"], ["🙂", "My face"], ["📍", "Where to stand"], ["🌿", "Finding a pose"], ["📣", "Directing my photographer"]];
+const MOMENTS = [["travel", "Vacation", "Beaches, cities, mountains", "sunset-reach"], ["city", "Everyday & socials", "Coffee, streets, stories", "easy-lean"],
+  ["night", "Night out", "Dinners, bars, city lights", "neon-glow"], ["dinner", "Date night", "Two of you, one table", "cheek-kiss"], ["home", "Cozy at home", "Mirror, sofa, morning light", "mirror-classic"]];
+const WHO = [["solo", "Me", "Selfies & self-timer", "mirror-classic"], ["couple", "My partner", "Photos of each other", "side-by-side"],
+  ["friends", "Friends", "Group shots & trips", "line-up"], ["solo", "Strangers", "Asking someone nearby", "landmark-point"]];
+
+const hl = (s) => s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
 function onboarding() {
-  const slides = [
-    ["Never wonder<br>how to stand", "65 poses for solo shots, couples and friends — in cafés, cities, beaches and at home.", "easy-lean"],
-    ["Match the<br>outline", "A soft mannequin sits over your camera. Your match score and gentle tips guide you into the pose.", "hair-touch"],
-    ["It shoots<br>for you", "Hold the pose and Kadra takes the photo. No timer, no running back and forth.", "sunset-reach"],
+  const P0 = S.plan || {};
+  const OB = { mood: P0.mood ?? null, hard: P0.hard || [], moment: P0.moment ?? null, who: P0.who ?? null, name: S.name || "", loves: P0.loves || [] };
+  const L = $("#layer");
+  let i = 0, timer = null;
+
+  const steps = [
+    { // 0 hook
+      html: () => `<h1 class="serif hl">${hl("Freeze up the second the *camera* comes out?")}</h1>
+        <div class="hero"><img src="${art(byId["wind-in-hair"])}"><span class="pill">✦ Your pose coach</span></div>`,
+      cta: "Show me how",
+    },
+    { // 1 all in one
+      html: () => `<h1 class="serif hl">${hl("Everything for the shot. *One app.*")}</h1>
+        <div class="phone"><img src="${art(byId["hair-touch"])}"><div class="ring">92%</div>
+          <span class="float f1">✦ Pose guide</span><span class="float f2">⚡ Auto shutter</span><span class="float f3">💡 Screen light</span></div>`,
+    },
+    { // 2 mood
+      html: () => `<h1 class="serif hl">${hl("How do you feel *in photos*?")}</h1><p class="muted small">Be honest — it shapes your plan.</p>
+        <div class="tiles">${MOODS.map(([e, t, s], k) => `<button class="tile ${OB.mood === k ? "on" : ""}" data-ob="mood:${k}"><span class="emo">${e}</span><b>${t}</b><span class="muted small">${s}</span></button>`).join("")}</div>`,
+      ok: () => OB.mood !== null,
+    },
+    { // 3 social proof
+      html: () => `<h1 class="serif hl">${hl("Good shots already? Let's make them *great*.")}</h1>
+        <div class="fan">${["easy-lean", "summit", "hair-touch", "wind-in-hair", "neon-glow"].map((id, k) => `<img src="${art(byId[id])}" style="--r:${(k - 2) * 9}deg;--x:${(k - 2) * 58}px;--z:${k === 2 ? 3 : k % 2 ? 2 : 1}">`).join("")}</div>
+        <div style="text-align:center"><div class="serif" style="font-size:44px;font-weight:700">${POSES.length}</div><div class="muted small">poses for solo, couples and friends — and growing</div></div>`,
+    },
+    { // 4 hardest part
+      html: () => `<h1 class="serif hl">${hl("What's the *hardest* part?")}</h1><p class="muted small">Pick all that apply.</p>
+        <div class="bubbles">${HARD.map(([e, t], k) => `<button class="bubble b${k} ${OB.hard.includes(k) ? "on" : ""}" data-ob="hard:${k}"><span class="emo">${e}</span>${t}</button>`).join("")}</div>`,
+      ok: () => OB.hard.length > 0,
+    },
+    { // 5 next moment
+      html: () => `<h1 class="serif hl">${hl("What's your next *photo moment*?")}</h1><p class="muted small">Swipe and pick one.</p>
+        <div class="carousel">${MOMENTS.map(([k, t, s, pid]) => `<button class="moment ${OB.moment === k ? "on" : ""}" data-ob="moment:${k}"><img src="${art(byId[pid])}"><div><b>${t}</b><span>${s}</span></div></button>`).join("")}</div>`,
+      ok: () => OB.moment !== null,
+    },
+    { // 6 who takes photos
+      html: () => `<h1 class="serif hl">${hl("Who usually *takes* your photos?")}</h1>
+        <div class="polaroids">${WHO.map(([g, t, s, pid], k) => `<button class="polaroid p${k} ${OB.who === k ? "on" : ""}" data-ob="who:${k}"><img src="${art(byId[pid])}"><b>${t}</b><span class="muted small">${s}</span></button>`).join("")}</div>`,
+      ok: () => OB.who !== null,
+    },
+    { // 7 name
+      html: () => `<div class="hero small"><img src="${art(byId["summit"])}"><span class="pill">Hi there 👋</span></div>
+        <h1 class="serif hl" style="text-align:center">${hl("What should we *call* you?")}</h1>
+        <input type="text" id="obname" value="${esc(OB.name)}" placeholder="Your first name" autocomplete="given-name" style="text-align:center;font-size:20px">
+        <p class="muted small" style="text-align:center">We use it only to personalise your plan.</p>`,
+      cta: "Continue", skip: true,
+      before: () => { OB.name = ($("#obname")?.value || "").trim(); },
+    },
+    { // 8 theme
+      html: () => `<h1 class="serif hl">${hl("Pick your *look*")}</h1><p class="muted small">You can change it any time in Profile.</p>
+        <div class="themepick">${[["linen", "Linen", "#F6F1EA", "#C2643B", "#1E1B18"], ["midnight", "Midnight", "#101114", "#E9A15B", "#F3F1EE"], ["blush", "Blush", "#F8EDEE", "#B9576D", "#2A1D20"], ["sage", "Sage", "#EEF1EA", "#4F7A5A", "#1C2219"]]
+          .map(([k, n, bg, ac, tx]) => `<button class="${S.theme === k ? "on" : ""}" data-ob="theme:${k}"><div class="mini" style="background:${bg};color:${tx}"><i style="background:${ac}"></i><img src="${art(byId["easy-lean"])}"><u style="background:${tx}"></u><u style="background:${tx};width:40%"></u></div>${n}</button>`).join("")}</div>`,
+    },
+    { // 9 loves
+      html: () => {
+        const ids = ["hand-on-hip", "hair-touch", "over-shoulder", "sunset-reach", "coffee-moment", "mirror-classic", "neon-glow", "summit", "spin-out", "side-by-side", "walk-together", "line-up"];
+        return `<h1 class="serif hl">${hl("Which poses do you *love* most?")}</h1><p class="muted small">Pick a few — they go straight into your plan.</p>
+          <div class="lovegrid">${ids.map((id) => `<button class="${OB.loves.includes(id) ? "on" : ""}" data-ob="love:${id}"><img src="${art(byId[id])}"><span>${esc(byId[id].name)}</span></button>`).join("")}</div>`;
+      },
+      ok: () => OB.loves.length > 0, cta: () => OB.loves.length ? `Continue with ${OB.loves.length}` : "Pick at least one",
+    },
+    { // 10 building
+      html: () => `<div class="build"><div class="bring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" stroke="var(--border)" stroke-width="6" fill="none"/><circle id="bprog" cx="60" cy="60" r="54" stroke="var(--accent)" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="339.3" stroke-dashoffset="339.3" transform="rotate(-90 60 60)"/></svg><img src="${art(byId[OB.loves[0] || "easy-lean"])}"></div>
+        <div class="serif" style="font-size:34px;font-weight:700" id="bpct">0%</div><div class="serif hl" style="font-size:22px">${hl("Building your *pose plan*")}</div>
+        <div class="checks">${["Matching poses to your moment", "Adapting tips for your photographer", "Tuning hints for your hardest part", "Picking your first shot"].map((t, k) => `<div class="chk" id="chk${k}"><span>${t}</span><i>✓</i></div>`).join("")}</div></div>`,
+      auto: true,
+    },
+    { // 11 tour: see it there
+      html: () => `<div class="eyebrow">YOUR TOOLS · 1/4</div><h1 class="serif hl">${hl("See the pose *there* first.")}</h1>
+        <p class="muted small">Snap the empty spot. Kadra places the pose in it, so you know it works before you stand there.</p>
+        <div class="tourpic" style="background:linear-gradient(#9DB8C9,#E8D9BD 70%,#CDB48E)"><img class="ghost" src="${ghost("summit")}"><span class="pill" style="bottom:12px;top:auto">The Trail · Solo</span></div>`,
+    },
+    { // 12 tour: line up
+      html: () => `<div class="eyebrow">YOUR TOOLS · 2/4</div><h1 class="serif hl">${hl("Line up with the *guide*.")}</h1>
+        <p class="muted small">A soft figure shows the pose. Your match score climbs as you get closer — at the top, Kadra takes the photo.</p>
+        <div class="tourpic" style="background:linear-gradient(#5d6b73,#a49a8c)"><img class="ghost" src="${ghost("hair-touch")}"><div class="ring big" id="tring">0%</div><span class="pill hintpill" id="thint">Lift your chin slightly</span></div>`,
+      enter: () => {
+        let v = 0;
+        timer = setInterval(() => {
+          v = Math.min(100, v + 4);
+          const r = $("#tring"); if (!r) return clearInterval(timer);
+          r.textContent = v + "%"; r.classList.toggle("good", v >= 80);
+          $("#thint").textContent = v < 40 ? "Lift your chin slightly" : v < 80 ? "Raise the highlighted arm a little" : "Perfect — hold it";
+          if (v >= 100) clearInterval(timer);
+        }, 90);
+      },
+    },
+    { // 13 tour: light
+      html: () => `<div class="eyebrow">YOUR TOOLS · 3/4</div><h1 class="serif hl">${hl("Your screen is the *light*.")}</h1>
+        <p class="muted small">Selfie in a dark bar? The frame around the camera glows in six soft tones.</p>
+        <div class="glowphone" id="gp"><div><img src="${art(byId["dinner-toast"])}"></div></div>
+        <div class="lightdots">${["#FFFFFF", "#FFF4E2", "#FFDDAA", "#FFC9B2", "#FFC6D9", "#FFB06A"].map((c, k) => `<button style="background:${c}" data-ob="glow:${c}" class="${k === 2 ? "on" : ""}"></button>`).join("")}</div>`,
+      enter: () => { $("#gp").style.setProperty("--glow", "#FFDDAA"); },
+    },
+    { // 14 tour: tones
+      html: () => `<div class="eyebrow">YOUR TOOLS · 4/4</div><h1 class="serif hl">${hl("Finish with a *tone*.")}</h1>
+        <p class="muted small">18 colour grades — from golden hour to ink — one tap after the shot.</p>
+        <div class="tourpic" id="tonepic"><img id="toneimg" src="${art(byId["sunset-reach"])}" style="width:100%;height:100%;object-fit:cover"></div>
+        <div class="tonerow" id="tonerow"></div>`,
+      enter: () => {
+        const src = document.createElement("canvas"), img = new Image();
+        img.onload = () => {
+          src.width = 150; src.height = 200; src.getContext("2d").drawImage(img, 0, 0, 150, 200);
+          const picks = ["original", "golden", "film200", "rose", "ink", "bluehour"];
+          $("#tonerow").innerHTML = picks.map((id) => { const t = TONES.find((x) => x.id === id); return `<button data-ob="tone:${id}" class="${id === "golden" ? "on" : ""}"><img src="${applyTone(src, t).toDataURL()}"><span>${t.name}</span></button>`; }).join("");
+          const big = document.createElement("canvas"); big.width = 300; big.height = 400; big.getContext("2d").drawImage(img, 0, 0, 300, 400);
+          window.__obTone = big;
+          $("#toneimg").src = applyTone(big, TONES.find((x) => x.id === "golden")).toDataURL();
+        };
+        img.src = art(byId["sunset-reach"]);
+      },
+    },
+    { // 15 plan ready
+      html: () => {
+        const first = firstShot(OB);
+        const mom = MOMENTS.find((m) => m[0] === OB.moment);
+        return `<div style="text-align:center"><span class="pill static">✦ Plan ready</span></div>
+        <h1 class="serif hl" style="text-align:center">${hl(`${OB.name ? esc(OB.name) + ", your" : "Your"} *pose plan* is ready.`)}</h1>
+        <div class="plan">
+          <div><small>MOMENT</small><b>${mom ? mom[1] : "Anything"}</b></div>
+          <div><small>POSES PICKED</small><b>${OB.loves.length + planPoses(OB).length}</b></div>
+          <div><small>FOCUS</small><b>${OB.hard.map((k) => HARD[k][1]).slice(0, 2).join(" & ") || "All-round"}</b></div>
+          <div><small>PHOTOGRAPHER</small><b>${WHO[OB.who ?? 0][1]}</b></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:18px"><b>Your first shot</b><span class="muted small">${FRAMING[first.framing].title}</span></div>
+        <div class="firstshot"><img src="${art(first)}"><div><b class="serif" style="font-size:20px">${esc(first.name)}</b><span class="muted small">${esc(first.steps[0])}</span></div></div>`;
+      },
+      cta: "Start my first pose",
+    },
+    { // 16 camera permission
+      html: () => `<div class="camperm"><img src="${art(firstShot(OB))}"></div>
+        <h1 class="serif hl" style="text-align:center">${hl("Allow the *camera*")}</h1>
+        <p class="muted small" style="text-align:center">Kadra needs it to place the guide and see your pose.</p>
+        <div class="card" style="padding:6px 16px">
+          <div class="perm"><span>🔒</span><div><b>Stays on your phone</b><span class="muted small">Your body is analysed on the device, nothing is uploaded.</span></div></div>
+          <div class="perm"><span>🖼</span><div><b>Only what you save</b><span class="muted small">Photos go only where you choose to save them.</span></div></div>
+          <div class="perm"><span>📲</span><div><b>Tip: add to Home Screen</b><span class="muted small">Safari → Share → Add to Home Screen, to open Kadra like an app.</span></div></div>
+        </div>`,
+      cta: "Allow camera",
+    },
   ];
-  let i = 0;
+
+  const ghostCache = {};
+  function ghost(id) {
+    if (ghostCache[id]) return ghostCache[id];
+    const c = document.createElement("canvas"); c.width = 300; c.height = 400;
+    drawPose(c.getContext("2d"), byId[id], 300, 400, { fill: "#fff", fillAlpha: 0.55, outline: "#fff", outlineWidth: 2 });
+    return (ghostCache[id] = c.toDataURL());
+  }
+
   const draw = () => {
-    const last = i === slides.length;
-    $("#layer").innerHTML = `<div class="overlay" style="padding-bottom:140px">
-      ${last ? `<h1 class="serif" style="margin-top:40px">Put Kadra on<br>your Home Screen</h1>
-        <p class="muted">It then opens full screen, like an app.</p>
-        <div class="card" style="padding:18px;line-height:2">1. Tap <b>Share</b> <span style="font-size:20px">⎋</span> at the bottom of Safari<br>2. Choose <b>Add to Home Screen</b><br>3. Tap <b>Add</b></div>
-        <p class="muted small" style="margin-top:20px">Free — every pose, tone and tool. No account. Pose detection runs on your phone.</p>`
-      : `<img src="${art(byId[slides[i][2]])}" style="width:72%;display:block;margin:20px auto;border-radius:30px">
-        <h1 class="serif">${slides[i][0]}</h1><p class="muted">${slides[i][1]}</p>`}
-      </div><div class="sticky"><div class="dotsnav">${[0, 1, 2, 3].map((k) => `<i class="${k === i ? "on" : ""}"></i>`).join("")}</div>
-      <button class="btn" data-next>${last ? "Take my first photo" : "Continue"}</button></div>`;
+    clearInterval(timer);
+    const st = steps[i];
+    const cta = typeof st.cta === "function" ? st.cta() : st.cta || "Continue";
+    const ok = !st.ok || st.ok();
+    L.innerHTML = `<div class="overlay ob" id="ob">
+      <div class="obtop"><button class="obback" data-obback ${i === 0 ? "style='visibility:hidden'" : ""}>‹</button><span class="serif" style="font-weight:600">Kadra</span><span style="width:32px"></span></div>
+      <div class="obbar"><i style="width:${Math.round((i + 1) / steps.length * 100)}%"></i></div>
+      <div class="obbody">${st.html()}</div></div>
+      ${st.auto ? "" : `<div class="sticky">${st.skip ? `<button class="obskip" data-obskip>Skip</button>` : ""}<button class="btn ob-cta" data-obnext ${ok ? "" : "disabled"}>${cta} →</button></div>`}`;
+    st.enter?.();
+    if (st.auto) runBuild();
+  };
+
+  function runBuild() {
+    let v = 0;
+    timer = setInterval(() => {
+      v += 2;
+      const p = $("#bprog"); if (!p) return clearInterval(timer);
+      p.style.strokeDashoffset = 339.3 * (1 - v / 100);
+      $("#bpct").textContent = v + "%";
+      for (let k = 0; k < 4; k++) $("#chk" + k)?.classList.toggle("done", v >= (k + 1) * 25);
+      if (v >= 100) { clearInterval(timer); setTimeout(() => { i++; draw(); }, 600); }
+    }, 60);
+  }
+
+  function finish() {
+    clearInterval(timer);
+    S.onboarded = true;
+    S.name = OB.name;
+    S.plan = { mood: OB.mood, hard: OB.hard, moment: OB.moment, who: OB.who, loves: OB.loves };
+    save();
+    L.onclick = null; L.innerHTML = "";
+    render();
+    openCamera(firstShot(OB));
+  }
+
+  L.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const d = b.dataset;
+    if (d.obback !== undefined) { if (i > 0) { i--; if (steps[i].auto) i--; draw(); } return; }
+    if (d.obskip !== undefined) { OB.name = ""; i++; draw(); return; }
+    if (d.obnext !== undefined) {
+      const st = steps[i];
+      if (st.ok && !st.ok()) return;
+      st.before?.();
+      if (i === steps.length - 1) { finish(); return; }
+      i++; draw(); return;
+    }
+    if (d.ob) {
+      const [k, v] = d.ob.split(/:(.*)/s);
+      if (k === "mood") OB.mood = +v;
+      else if (k === "hard") { const n = +v; OB.hard = OB.hard.includes(n) ? OB.hard.filter((x) => x !== n) : [...OB.hard, n]; }
+      else if (k === "moment") { OB.moment = v; b.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" }); }
+      else if (k === "who") OB.who = +v;
+      else if (k === "theme") { S.theme = v; save(); applyTheme(); }
+      else if (k === "love") OB.loves = OB.loves.includes(v) ? OB.loves.filter((x) => x !== v) : [...OB.loves, v];
+      else if (k === "glow") { $("#gp").style.setProperty("--glow", v); L.querySelectorAll("[data-ob^='glow']").forEach((x) => x.classList.toggle("on", x === b)); return; }
+      else if (k === "tone") {
+        const t = TONES.find((x) => x.id === v);
+        if (window.__obTone) $("#toneimg").src = applyTone(window.__obTone, t).toDataURL();
+        L.querySelectorAll("[data-ob^='tone']").forEach((x) => x.classList.toggle("on", x === b)); return;
+      }
+      const scroller = $(".carousel");
+      const sx = scroller ? scroller.scrollLeft : 0;
+      draw();
+      if (scroller) $(".carousel").scrollLeft = sx;
+    }
   };
   draw();
-  $("#layer").onclick = (e) => {
-    if (!e.target.closest("[data-next]")) return;
-    if (i < slides.length) { i++; draw(); return; }
-    S.onboarded = true; save();
-    $("#layer").onclick = null; $("#layer").innerHTML = "";
-    render();
-    openCamera(byId["hand-on-hip"]);
-  };
+}
+
+/** Poses that fit the user's plan (moment + photographer). */
+function planPoses(plan) {
+  if (!plan) return [];
+  const who = plan.who != null ? WHO[plan.who][0] : null;
+  return POSES.filter((p) => (!plan.moment || p.spots.includes(plan.moment) || (plan.moment === "travel" && p.spots.includes("beach")))
+    && (!who || p.group === who)).filter((p) => !(plan.loves || []).includes(p.id)).slice(0, 12);
+}
+
+function firstShot(plan) {
+  const who = plan?.who != null ? WHO[plan.who][0] : "solo";
+  const loved = (plan?.loves || []).map((id) => byId[id]).find((p) => p.group === who && p.difficulty === 1);
+  return loved || planPoses(plan).find((p) => p.difficulty === 1) || byId["hand-on-hip"];
 }
 
 // ---------- camera ----------
@@ -633,7 +854,7 @@ function openIdeas() {
 
 // ---------- events ----------
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("button, img[data-camPose], img[data-spotpose]");
+  const b = e.target.closest("button, img[data-camPose], img[data-spotpose], img[data-open]");
   if (!b) return;
   const d = b.dataset;
   if (d.tab) { tab = d.tab; $("#main").scrollTop = 0; render(); }
