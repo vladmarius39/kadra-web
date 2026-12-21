@@ -2,7 +2,7 @@
 // The figure is built straight from the same 2D joint layout the camera guide uses,
 // so what you see in a pose card is exactly what you match in the camera.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js";
-import { layout } from "./poses.js?v=6";
+import { layout } from "./poses.js?v=7";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -56,8 +56,11 @@ const TORSO = (() => {
   return g;
 })();
 
+// pivot lets the viewer turn the whole scene around its vertical centre line
+const pivot = new THREE.Group();
 const group = new THREE.Group();
-scene.add(group);
+pivot.add(group);
+scene.add(pivot);
 const v3 = (p, z = 0) => new THREE.Vector3(p[0], -p[1], z);
 const Y = new THREE.Vector3(0, 1, 0);
 
@@ -137,6 +140,9 @@ function figure(j, u, mat, f, yaw) {
   cap.position.copy(hc).addScaledVector(fwd, -u * 0.006);
   cap.scale.set(u * 0.063, u * 0.078, u * 0.07);
   cap.quaternion.copy(hq).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.12));
+  // a small nose so you can always read which way the face points
+  const nose = new THREE.Vector3(0, -u * 0.008, u * 0.058).applyQuaternion(hq).add(hc);
+  ball(nose, u * 0.011, u * 0.018, u * 0.014, mat.body, hq);
   const bun = new THREE.Vector3(0, u * 0.05, -u * 0.055).applyQuaternion(hq).add(hc);
   ball(bun, u * 0.03, u * 0.03, u * 0.03, mat.hair);
 
@@ -159,7 +165,8 @@ function clearGroup() {
 }
 
 /** Renders the pose's figures into a transparent W×H canvas (returned; valid until the next call). */
-export function renderFigures(pose, W, H) {
+/** opts.spin: extra rotation (radians) of the whole scene around its vertical axis, to see a pose from the side. */
+export function renderFigures(pose, W, H, opts = {}) {
   const L = layout(pose, W, H);
   clearGroup();
   L.figures.forEach((j, i) => {
@@ -171,6 +178,10 @@ export function renderFigures(pose, W, H) {
     figure(j, L.unit, mats[i % mats.length], f, yaw);
     for (let k = start; k < group.children.length; k++) group.children[k].position.z -= i * L.unit * 0.16;
   });
+  const box = new THREE.Box3().setFromObject(group);
+  const cx = (box.min.x + box.max.x) / 2 || W / 2;
+  pivot.position.set(cx, 0, 0); group.position.set(-cx, 0, 0);
+  pivot.rotation.y = opts.spin || 0;
   renderer.setSize(W, H, false);
   cam.left = 0; cam.right = W; cam.top = 0; cam.bottom = -H; cam.updateProjectionMatrix();
   const c = new THREE.Vector3(W / 2, -H / 2, 0), D = Math.max(W, H);

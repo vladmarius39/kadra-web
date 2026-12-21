@@ -1,4 +1,4 @@
-// Kadra pose library + kinematic model + layout + matcher (screen space: "left" = left side of the screen).
+﻿// Kadra pose library + kinematic model + layout + matcher (screen space: "left" = left side of the screen).
 const RAD = Math.PI / 180;
 const dirv = (d) => [Math.sin(d * RAD), Math.cos(d * RAD)];
 const axisv = (d) => [Math.cos(d * RAD), Math.sin(d * RAD)];
@@ -62,6 +62,9 @@ export function modelJoints(f) {
   return j;
 }
 
+const SPREAD = 1.12; // multi-person poses: a little more room between people
+const figX = (pose, f) => pose.figures.length > 1 ? 0.5 + (f.x - 0.5) * SPREAD : f.x;
+
 export function layout(pose, W, H) {
   const models = pose.figures.map(modelJoints);
   let top = Infinity, anchor = -Infinity;
@@ -77,13 +80,14 @@ export function layout(pose, W, H) {
   pose.figures.forEach((f, i) => {
     const xs = Object.values(models[i]).map((p) => p[0]);
     const mn = Math.min(...xs), mx = Math.max(...xs);
-    if (mn < 0) unit = Math.min(unit, (f.x - 0.03) * W / -mn);
-    if (mx > 0) unit = Math.min(unit, (0.97 - f.x) * W / mx);
+    const fx = figX(pose, f);
+    if (mn < 0) unit = Math.min(unit, (fx - 0.03) * W / -mn);
+    if (mx > 0) unit = Math.min(unit, (0.97 - fx) * W / mx);
   });
   const ay = fr.anchor * H;
   const figures = models.map((m, i) => {
     const out = {};
-    for (const k in m) out[k] = [pose.figures[i].x * W + m[k][0] * unit, ay - (anchor - m[k][1]) * unit];
+    for (const k in m) out[k] = [figX(pose, pose.figures[i]) * W + m[k][0] * unit, ay - (anchor - m[k][1]) * unit];
     return out;
   });
   return { figures, unit };
@@ -390,7 +394,7 @@ export const POSES = [
   P("forehead-touch", "Forehead Touch", "couple", ["home", "nature", "night"], "knees", 1,
     ["Face each other", "Lean in until your foreheads touch", "Hold each other's arms", "Close your eyes"],
     T("Chest height", "Straight", "2x", "2.5 m", "Backlight makes the outline glow."),
-    [fig(0.40, { lean: 10, head: 12, turn: 0.4, rightArm: [70, 40, 0.8, 0.8] }), fig(0.60, { lean: -10, head: -12, turn: 0.4, leftArm: [-70, -40, 0.8, 0.8] })]),
+    [fig(0.40, { lean: 10, head: 12, turn: 0.4, rightArm: [35, 72, 0.7, 0.5] }), fig(0.60, { lean: -10, head: -12, turn: 0.4, leftArm: [-35, -72, 0.7, 0.5] })]),
   P("back-hug", "Back Hug", "couple", ["home", "travel", "nature"], "knees", 2,
     ["One stands behind the other", "Wrap your arms around their waist", "Rest your chin on their shoulder", "Front partner holds the arms"],
     T("Chest height", "Straight", "1x", "2.5 m", "Taller partner behind works best."),

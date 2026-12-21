@@ -191,12 +191,37 @@
   .perm > span { font-size:20px; } .perm div { display:flex; flex-direction:column; gap:2px; font-size:14px; }
   .obskip { display:block; margin:0 auto 10px; font-size:14px; color:var(--muted); }
   .ob-cta[disabled] { opacity:.4; }
+  /* ---------- pictures still being made ---------- */
+  img[src^="data:image/svg+xml"] { background:linear-gradient(110deg, var(--alt) 30%, var(--soft) 50%, var(--alt) 70%); background-size:220% 100%; animation:shimmer 1.3s linear infinite; }
+  @keyframes shimmer { to { background-position:-220% 0; } }
+  /* ---------- pose detail ---------- */
+  .detail { padding-top:0; }
+  .dhero { position:relative; margin:0 -20px; height:min(64vh, 600px); border-radius:0 0 34px 34px; overflow:hidden; background:var(--alt); }
+  .dtop { position:absolute; top:calc(env(safe-area-inset-top) + 10px); left:16px; right:16px; display:flex; justify-content:space-between; z-index:2; }
+  .iconbtn.glass { background:rgba(255,255,255,.72); color:#222; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+  .dviews { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:4px; border-radius:99px; background:rgba(20,16,12,.45); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); z-index:2; }
+  .dviews button { white-space:nowrap; padding:8px 14px; border-radius:99px; color:#fff; font-size:13px; font-weight:600; }
+  .dviews button.on { background:#fff; color:#222; }
+  .dhint { position:absolute; bottom:70px; left:50%; transform:translateX(-50%); color:#fff; font-size:12px; font-weight:600; background:rgba(0,0,0,.35); padding:6px 12px; border-radius:99px; white-space:nowrap; pointer-events:none; transition:opacity .4s; }
+  .dhint.gone { opacity:0; }
+  .dbody { padding-top:20px; }
+  .dbody h1 { font-size:32px; margin:0 0 14px; }
+  .dbody h3 { margin:26px 0 12px; font-size:17px; }
+  .facts { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .facts div, .pgrid div { padding:12px; border-radius:16px; background:var(--surface); border:1px solid var(--border); display:flex; flex-direction:column; gap:3px; }
+  .facts small, .pgrid small { font-size:10px; font-weight:700; letter-spacing:1.2px; color:var(--muted); text-transform:uppercase; }
+  .facts b { font-size:15px; } .pgrid b { font-size:14px; line-height:1.3; }
+  .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+  .pgrid span { font-size:18px; }
+  .steps2 { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+  .steps2 li { display:flex; gap:14px; align-items:center; padding:14px; border-radius:18px; background:var(--surface); border:1px solid var(--border); font-size:16px; line-height:1.35; }
+  .steps2 li b { flex:none; width:32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:15px; }
 </style>
 </head>
 <body>
 <div id="main"></div>
 <nav class="tabbar" id="tabbar"></nav>
 <div id="layer"></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

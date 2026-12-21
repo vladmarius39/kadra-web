@@ -1,5 +1,5 @@
 ﻿// Kadra mannequin: a shaded, sculpted clay figure + painted scenes for each kind of place.
-import { layout } from "./poses.js?v=6";
+import { layout } from "./poses.js?v=7";
 
 const LIGHT = [-0.55, -0.83]; // light comes from the upper left
 const CLAYS = [

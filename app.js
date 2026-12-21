@@ -1,6 +1,6 @@
-﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=6";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=6";
-import { TONES, applyTone } from "./tones.js?v=6";
+﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=7";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=7";
+import { TONES, applyTone } from "./tones.js?v=7";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -57,12 +57,12 @@ function drawBackground(ctx, p, W, H) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 /** Draws the figure(s) of a pose: real 3D when available, painted 2D otherwise. */
-function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true } = {}) {
+function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true, spin = 0 } = {}) {
   if (R3) {
     try {
-      const c = R3.renderFigures(p, W, H);
+      const c = R3.renderFigures(p, W, H, { spin });
       ctx.save(); ctx.globalAlpha = alpha;
-      if (shadow) drawGroundShadow(ctx, p, W, H);
+      if (shadow && Math.abs(spin) < 0.05) drawGroundShadow(ctx, p, W, H);
       ctx.drawImage(c, 0, 0);
       ctx.restore();
       return;
@@ -70,8 +70,34 @@ function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true } = {}) {
   }
   drawMannequin(ctx, p, W, H, { alpha, shadow });
 }
+// Pose pictures are made on demand, a few per frame, visible ones first, so the app opens instantly.
 const artCache = {};
+const artQueue = new Set();
+const PH = (id) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 4" data-k="${id}"></svg>`);
+const phId = (src) => (src.startsWith("data:image/svg+xml,") ? (/data-k%3D%22([^%]+)%22/.exec(src) || [])[1] : null);
 function art(pose) {
+  if (artCache[pose.id]) return artCache[pose.id];
+  artQueue.add(pose.id);
+  return PH(pose.id);
+}
+function pumpArt() {
+  requestAnimationFrame(pumpArt);
+  if (!artQueue.size) return;
+  const t0 = performance.now();
+  const imgs = [...document.images].filter((i) => phId(i.src));
+  const vis = imgs.filter((i) => { const r = i.getBoundingClientRect(); return r.width > 0 && r.bottom > -100 && r.top < innerHeight + 300; });
+  while (artQueue.size && performance.now() - t0 < 14) {
+    let id = null;
+    for (const i of vis) { const k = phId(i.src); if (artQueue.has(k)) { id = k; break; } }
+    if (!id) id = artQueue.values().next().value;
+    artQueue.delete(id);
+    if (!byId[id]) continue;
+    const url = artNow(byId[id]);
+    for (const i of imgs) if (phId(i.src) === id) i.src = url;
+  }
+}
+requestAnimationFrame(pumpArt);
+function artNow(pose) {
   if (artCache[pose.id]) return artCache[pose.id];
   const c = document.createElement("canvas");
   c.width = 420; c.height = 560;
@@ -95,7 +121,7 @@ function figureLayer(p, W, H) {
 
 // ---------- live figures: the mannequin breathes and sways gently ----------
 const sceneCache = new Map();
-const live = (p, style = "") => `<canvas data-live="${p.id}" style="${style}"></canvas>`;
+const live = (p, style = "", turn = false) => `<canvas data-live="${p.id}" ${turn ? "data-turn" : ""} style="${style}"></canvas>`;
 function swayed(p, k) {
   const w = (v, a, ph) => v + Math.sin(k + ph) * a;
   const arm = (A, ph) => [w(A[0], 2.2, ph), w(A[1], 3.2, ph + 0.7), ...A.slice(2)];
@@ -123,9 +149,27 @@ function liveTick(t) {
     const z = 1.03 + Math.sin(k * 0.35) * 0.02;
     ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2 + Math.sin(k * 0.27) * W * 0.008, -H / 2);
     ctx.drawImage(bg, 0, 0); ctx.restore();
-    drawFigure(ctx, swayed(p, k), W, H);
+    const target = +(cv.dataset.target || 0), spin = +(cv.dataset.spin || 0);
+    if (!cv.dataset.drag && Math.abs(target - spin) > 0.002) cv.dataset.spin = spin + (target - spin) * 0.18;
+    drawFigure(ctx, swayed(p, k), W, H, { spin: +(cv.dataset.spin || 0) });
   }
 }
+// drag a turnable live figure to look at the pose from the side
+let turnDrag = null;
+document.addEventListener("pointerdown", (e) => {
+  const cv = e.target.closest?.("canvas[data-turn]"); if (!cv) return;
+  turnDrag = { cv, x: e.clientX, s: +(cv.dataset.spin || 0) };
+  cv.dataset.drag = "1"; cv.setPointerCapture?.(e.pointerId);
+  $(".dhint")?.classList.add("gone");
+});
+document.addEventListener("pointermove", (e) => {
+  if (!turnDrag) return;
+  const s = Math.max(-1.6, Math.min(1.6, turnDrag.s + (e.clientX - turnDrag.x) / 110));
+  turnDrag.cv.dataset.spin = s; turnDrag.cv.dataset.target = s;
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.remove("on"));
+});
+const endTurn = () => { if (turnDrag) { delete turnDrag.cv.dataset.drag; turnDrag = null; } };
+document.addEventListener("pointerup", endTurn); document.addEventListener("pointercancel", endTurn);
 requestAnimationFrame(liveTick);const dots = (n) => `<div class="dots">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}<span>${["Easy", "Medium", "Tricky"][n - 1]}</span></div>`;
 const isFav = (id) => S.favs.includes(id);
 function toggleFav(id) { S.favs = isFav(id) ? S.favs.filter((x) => x !== id) : [...S.favs, id]; save(); }
@@ -217,23 +261,36 @@ function profileView() {
 // ---------- pose detail ----------
 function openDetail(p) {
   const L = $("#layer");
-  L.innerHTML = `<div class="overlay" id="detail">
-    <div class="topbar"><button class="iconbtn" data-close>‹</button>
-      <div class="row"><button class="iconbtn" data-addboard="${p.id}">⊕</button><button class="iconbtn" data-fav="${p.id}" style="color:var(--accent)">${isFav(p.id) ? "♥" : "♡"}</button></div></div>
-    ${live(p, "width:70%;aspect-ratio:3/4;display:block;margin:0 auto;border-radius:28px")}
-    <h2 class="serif" style="margin-top:18px">${esc(p.name)}</h2>
-    <div class="muted small">${GROUPS[p.group]} · ${FRAMING[p.framing].title}</div>${dots(p.difficulty)}
-    <div class="chips" style="margin-top:8px">${p.spots.map((s) => `<span class="chip">${SPOTS[s].title}</span>`).join("")}</div>
-    <div class="card" style="padding:18px;margin-top:16px"><b>How to do it</b>
-      ${p.steps.map((s, i) => `<div class="step"><b>${i + 1}</b><span>${esc(s)}</span></div>`).join("")}</div>
-    <div class="card" style="margin-top:16px"><div style="padding:16px 16px 4px;font-weight:700">📷 Photographer card</div>
-      ${[["Phone height", p.tips.height], ["Tilt", p.tips.tilt], ["Lens", p.tips.lens], ["Distance", p.tips.distance], ["Format", p.tips.format]].map(([k, v]) => `<div class="kv"><span class="muted">${k}</span><span>${esc(v)}</span></div>`).join("")}</div>
-    <div class="note">💡 ${esc(p.tips.note)}</div>
-    <button class="btn alt" data-sharecard="${p.id}">Send to photographer</button>
+  const people = p.figures.length === 1 ? "1 person" : p.figures.length + " people";
+  L.innerHTML = `<div class="overlay detail" id="detail">
+    <div class="dhero">
+      ${live(p, "position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y", true)}
+      <div class="dtop"><button class="iconbtn glass" data-close aria-label="Back">‹</button>
+        <div class="row"><button class="iconbtn glass" data-addboard="${p.id}" aria-label="Add to board">⊕</button><button class="iconbtn glass" data-fav="${p.id}" aria-label="Favourite">${isFav(p.id) ? "♥" : "♡"}</button></div></div>
+      <div class="dviews"><button data-view="0" class="on">Front</button><button data-view="0.75">¾ view</button><button data-view="1.45">Side</button></div>
+      <div class="dhint">↔ Drag to turn the figure</div>
+    </div>
+    <div class="dbody">
+      <h1 class="serif">${esc(p.name)}</h1>
+      <div class="facts">
+        <div><small>WHO</small><b>${people}</b></div>
+        <div><small>FRAME</small><b>${FRAMING[p.framing].title}</b></div>
+        <div><small>LEVEL</small><b>${["Easy", "Medium", "Tricky"][p.difficulty - 1]}</b></div>
+      </div>
+      <h3>How to do it</h3>
+      <ol class="steps2">${p.steps.map((s, i) => `<li><b>${i + 1}</b><span>${esc(s)}</span></li>`).join("")}</ol>
+      <h3>For the photographer</h3>
+      <div class="pgrid">
+        ${[["📏", "Phone height", p.tips.height], ["↕️", "Tilt", p.tips.tilt], ["🔍", "Lens", p.tips.lens], ["↔️", "Distance", p.tips.distance]].map(([ic, k, v]) => `<div><span>${ic}</span><small>${k}</small><b>${esc(v)}</b></div>`).join("")}
+      </div>
+      <div class="note">💡 ${esc(p.tips.note)}</div>
+      <button class="btn alt" data-sharecard="${p.id}">Send the card to your photographer</button>
+      <div class="muted small" style="margin:20px 0 6px">Works well in</div>
+      <div class="chips" style="padding:0">${p.spots.map((s) => `<span class="chip">${SPOTS[s].title}</span>`).join("")}</div>
+    </div>
   </div>
   <div class="sticky"><button class="btn" data-shoot="${p.id}">📷 Try this pose</button></div>`;
 }
-
 function shareCard(p) {
   const t = p.tips;
   const text = `📸 ${p.name} — photographer card\n• Phone height: ${t.height}\n• Tilt: ${t.tilt}\n• Lens: ${t.lens}\n• Distance: ${t.distance}\n• Format: ${t.format}\nTip: ${t.note}\n\nShot with Kadra`;
@@ -400,7 +457,7 @@ function onboarding() {
           window.__obTone = big;
           $("#toneimg").src = applyTone(big, TONES.find((x) => x.id === "golden")).toDataURL();
         };
-        img.src = art(byId["sunset-reach"]);
+        img.src = artNow(byId["sunset-reach"]);
       },
     },
     { // 15 plan ready
@@ -954,6 +1011,7 @@ document.addEventListener("click", (e) => {
   else if (d.spotsave !== undefined) saveSpot();
   else if (d.spotreset !== undefined) { SP.img = null; render(); }
   else if (d.ideas !== undefined) openIdeas();
+  else if (d.view !== undefined) { const cv = $("#detail canvas[data-turn]"); if (cv) cv.dataset.target = d.view; b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); $(".dhint")?.classList.add("gone"); }
   else if (d.fav) { toggleFav(d.fav); render(); if ($("#detail")) openDetail(byId[d.fav]); }
   else if (d.open) openDetail(byId[d.open]);
   else if (d.shoot) openCamera(byId[d.shoot]);
@@ -989,7 +1047,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=6").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=7").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);
