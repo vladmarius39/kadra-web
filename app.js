@@ -1,6 +1,6 @@
-import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=12";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=12";
-import { TONES, applyTone } from "./tones.js?v=12";
+import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=13";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=13";
+import { TONES, applyTone } from "./tones.js?v=13";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -160,13 +160,12 @@ function liveTick(t) {
     const key = p.id + W + "x" + H + (assetsReady ? "r" : "");
     let bg = sceneCache.get(key);
     if (!bg) { bg = document.createElement("canvas"); bg.width = W; bg.height = H; drawBackground(bg.getContext("2d"), p, W, H); sceneCache.set(key, bg); if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value); }
+    // still picture: drawn once per size (and again when the 3D people finish loading)
+    if (cv.dataset.drawn === key) continue;
     const ctx = cv.getContext("2d");
-    const z = 1.03 + Math.sin(k * 0.35) * 0.02;
-    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2 + Math.sin(k * 0.27) * W * 0.008, -H / 2);
-    ctx.drawImage(bg, 0, 0); ctx.restore();
-    const target = +(cv.dataset.target || 0), spin = +(cv.dataset.spin || 0);
-    if (!cv.dataset.drag && Math.abs(target - spin) > 0.002) cv.dataset.spin = spin + (target - spin) * 0.18;
-    drawFigure(ctx, swayed(p, k), W, H, { spin: +(cv.dataset.spin || 0) });
+    ctx.drawImage(bg, 0, 0);
+    drawFigure(ctx, p, W, H);
+    cv.dataset.drawn = key;
   }
 }
 // drag a turnable live figure to look at the pose from the side
@@ -1060,7 +1059,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=12").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=13").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);
