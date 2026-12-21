@@ -1,4 +1,4 @@
-﻿// Kadra pose library + kinematic model + layout + matcher (screen space: "left" = left side of the screen).
+// Kadra pose library + kinematic model + layout + matcher (screen space: "left" = left side of the screen).
 const RAD = Math.PI / 180;
 const dirv = (d) => [Math.sin(d * RAD), Math.cos(d * RAD)];
 const axisv = (d) => [Math.cos(d * RAD), Math.sin(d * RAD)];
@@ -398,7 +398,7 @@ export const POSES = [
   P("back-hug", "Back Hug", "couple", ["home", "travel", "nature"], "knees", 2,
     ["One stands behind the other", "Wrap your arms around their waist", "Rest your chin on their shoulder", "Front partner holds the arms"],
     T("Chest height", "Straight", "1x", "2.5 m", "Taller partner behind works best."),
-    [fig(0.44, { scale: 1.05, head: 15, rightArm: [60, 95] }), fig(0.56, { head: -8, leftArm: [-20, 40], rightArm: [20, -40] })]),
+    [fig(0.44, { scale: 1.05, head: 15, rightArm: [15, -60] }), fig(0.56, { head: -8, leftArm: [-30, -75, 0.8, 0.6], rightArm: [-20, -80, 0.8, 0.75] })]),
   P("walk-together", "Walk Together", "couple", ["city", "beach", "travel"], "full", 1,
     ["Hold hands", "Walk slowly away from or toward the camera", "Talk to each other while walking", "Ignore the camera"],
     T("Knee height", "Straight", "1x", "5 m", "Shoot a burst and pick a natural step."),

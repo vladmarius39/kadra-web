@@ -1,6 +1,6 @@
-import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=10";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=10";
-import { TONES, applyTone } from "./tones.js?v=10";
+import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=12";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=12";
+import { TONES, applyTone } from "./tones.js?v=12";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -56,13 +56,28 @@ function drawBackground(ctx, p, W, H) {
   g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.2)");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
+/** Average colour of a photo (cached), so the figures are lit like the place. */
+function photoTint(img) {
+  if (!img) return null;
+  if (img._tint === undefined) {
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 8;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0, 8, 8);
+      const d = g.getImageData(0, 0, 8, 8).data; const s = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; }
+      img._tint = s.map((v) => v / 64);
+    } catch { img._tint = null; }
+  }
+  return img._tint;
+}
 /** Draws the figure(s) of a pose: real 3D when available, painted 2D otherwise. */
 function drawFigure(ctx, p, W, H, { alpha = 1, shadow = true, spin = 0, simple = false } = {}) {
   if (R3) {
     try {
-      const c = R3.renderFigures(p, W, H, { spin, simple });
+      const c = R3.renderFigures(p, W, H, { spin, simple, tint: simple ? null : photoTint(photoFor(p)) });
       ctx.save(); ctx.globalAlpha = alpha;
-      if (shadow && Math.abs(spin) < 0.05) drawGroundShadow(ctx, p, W, H);
+      // the sculpted people bring their own shadows on the ground
+      if (shadow && Math.abs(spin) < 0.05 && (simple || !R3.hasPeople?.())) drawGroundShadow(ctx, p, W, H);
       ctx.drawImage(c, 0, 0);
       ctx.restore();
       return;
@@ -264,11 +279,9 @@ function openDetail(p) {
   const people = p.figures.length === 1 ? "1 person" : p.figures.length + " people";
   L.innerHTML = `<div class="overlay detail" id="detail">
     <div class="dhero">
-      ${live(p, "position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y", true)}
+      ${live(p, "position:absolute;inset:0;width:100%;height:100%")}
       <div class="dtop"><button class="iconbtn glass" data-close aria-label="Back">‹</button>
         <div class="row"><button class="iconbtn glass" data-addboard="${p.id}" aria-label="Add to board">⊕</button><button class="iconbtn glass" data-fav="${p.id}" aria-label="Favourite">${isFav(p.id) ? "♥" : "♡"}</button></div></div>
-      <div class="dviews"><button data-view="0" class="on">Front</button><button data-view="0.75">¾ view</button><button data-view="1.45">Side</button></div>
-      <div class="dhint">↔ Drag to turn the figure</div>
     </div>
     <div class="dbody">
       <h1 class="serif">${esc(p.name)}</h1>
@@ -1047,7 +1060,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=10").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=12").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);
