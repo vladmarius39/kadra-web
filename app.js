@@ -1,5 +1,6 @@
-﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=3";
-import { TONES, applyTone } from "./tones.js?v=3";
+﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=5";
+import { drawMannequin, drawScene } from "./mannequin.js?v=5";
+import { TONES, applyTone } from "./tones.js?v=5";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -30,20 +31,47 @@ const artCache = {};
 function art(pose) {
   if (artCache[pose.id]) return artCache[pose.id];
   const c = document.createElement("canvas");
-  c.width = 300; c.height = 400;
+  c.width = 360; c.height = 480;
   const ctx = c.getContext("2d");
-  const [a, b] = SPOTS[pose.spots[0]].grad;
-  const g = ctx.createLinearGradient(0, 0, 300, 400);
-  g.addColorStop(0, a); g.addColorStop(1, b);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 300, 400);
-  ctx.fillStyle = "rgba(255,255,255,.18)";
-  ctx.beginPath(); ctx.arc(250, 60, 150, 0, Math.PI * 2); ctx.fill();
-  ctx.save(); ctx.translate(15, 15);
-  drawPose(ctx, pose, 270, 370, { fill: "#fff", fillAlpha: 0.88, outline: "#fff", outlineWidth: 1.5 });
-  ctx.restore();
-  return (artCache[pose.id] = c.toDataURL("image/png"));
+  drawScene(ctx, pose.spots[0], 360, 480, pose.id);
+  drawMannequin(ctx, pose, 360, 480);
+  return (artCache[pose.id] = c.toDataURL("image/jpeg", 0.86));
 }
 
+// ---------- live figures: the mannequin breathes and sways gently ----------
+const sceneCache = new Map();
+const live = (p, style = "") => `<canvas data-live="${p.id}" style="${style}"></canvas>`;
+function swayed(p, k) {
+  const w = (v, a, ph) => v + Math.sin(k + ph) * a;
+  const arm = (A, ph) => [w(A[0], 2.2, ph), w(A[1], 3.2, ph + 0.7), ...A.slice(2)];
+  return { ...p, figures: p.figures.map((f, i) => ({
+    ...f, lean: w(f.lean, 1.1, i), head: w(f.head, 2.4, i * 1.7 + 0.4), shoulderTilt: w(f.shoulderTilt, 1.2, i + 2),
+    leftArm: arm(f.leftArm, i + 1), rightArm: arm(f.rightArm, i + 2.3),
+  })) };
+}
+let liveLast = 0;
+function liveTick(t) {
+  requestAnimationFrame(liveTick);
+  if (t - liveLast < 33) return;
+  liveLast = t;
+  const list = document.querySelectorAll("canvas[data-live]");
+  if (!list.length) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), k = t / 1000 * 1.25;
+  for (const cv of list) {
+    const p = byId[cv.dataset.live]; if (!p || !cv.clientWidth) continue;
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const key = p.id + W + "x" + H;
+    let bg = sceneCache.get(key);
+    if (!bg) { bg = document.createElement("canvas"); bg.width = W; bg.height = H; drawScene(bg.getContext("2d"), p.spots[0], W, H, p.id); sceneCache.set(key, bg); if (sceneCache.size > 12) sceneCache.delete(sceneCache.keys().next().value); }
+    const ctx = cv.getContext("2d");
+    const z = 1.03 + Math.sin(k * 0.35) * 0.02;
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2 + Math.sin(k * 0.27) * W * 0.008, -H / 2);
+    ctx.drawImage(bg, 0, 0); ctx.restore();
+    drawMannequin(ctx, swayed(p, k), W, H);
+  }
+}
+requestAnimationFrame(liveTick);
 const dots = (n) => `<div class="dots">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}<span>${["Easy", "Medium", "Tricky"][n - 1]}</span></div>`;
 const isFav = (id) => S.favs.includes(id);
 function toggleFav(id) { S.favs = isFav(id) ? S.favs.filter((x) => x !== id) : [...S.favs, id]; save(); }
@@ -138,7 +166,7 @@ function openDetail(p) {
   L.innerHTML = `<div class="overlay" id="detail">
     <div class="topbar"><button class="iconbtn" data-close>‹</button>
       <div class="row"><button class="iconbtn" data-addboard="${p.id}">⊕</button><button class="iconbtn" data-fav="${p.id}" style="color:var(--accent)">${isFav(p.id) ? "♥" : "♡"}</button></div></div>
-    <img src="${art(p)}" style="width:70%;display:block;margin:0 auto;border-radius:28px">
+    ${live(p, "width:70%;aspect-ratio:3/4;display:block;margin:0 auto;border-radius:28px")}
     <h2 class="serif" style="margin-top:18px">${esc(p.name)}</h2>
     <div class="muted small">${GROUPS[p.group]} · ${FRAMING[p.framing].title}</div>${dots(p.difficulty)}
     <div class="chips" style="margin-top:8px">${p.spots.map((s) => `<span class="chip">${SPOTS[s].title}</span>`).join("")}</div>
@@ -216,12 +244,12 @@ function onboarding() {
   const steps = [
     { // 0 hook
       html: () => `<h1 class="serif hl">${hl("Freeze up the second the *camera* comes out?")}</h1>
-        <div class="hero"><img src="${art(byId["wind-in-hair"])}"><span class="pill">✦ Your pose coach</span></div>`,
+        <div class="hero">${live(byId["wind-in-hair"], "width:100%;height:100%;display:block")}<span class="pill">✦ Your pose coach</span></div>`,
       cta: "Show me how",
     },
     { // 1 all in one
       html: () => `<h1 class="serif hl">${hl("Everything for the shot. *One app.*")}</h1>
-        <div class="phone"><img src="${art(byId["hair-touch"])}"><div class="ring">92%</div>
+        <div class="phone">${live(byId["hair-touch"], "width:100%;height:100%;display:block;border-radius:31px")}<div class="ring">92%</div>
           <span class="float f1">✦ Pose guide</span><span class="float f2">⚡ Auto shutter</span><span class="float f3">💡 Screen light</span></div>`,
     },
     { // 2 mood
@@ -250,7 +278,7 @@ function onboarding() {
       ok: () => OB.who !== null,
     },
     { // 7 name
-      html: () => `<div class="hero small"><img src="${art(byId["summit"])}"><span class="pill">Hi there 👋</span></div>
+      html: () => `<div class="hero small">${live(byId["summit"], "width:100%;height:100%;display:block")}<span class="pill">Hi there 👋</span></div>
         <h1 class="serif hl" style="text-align:center">${hl("What should we *call* you?")}</h1>
         <input type="text" id="obname" value="${esc(OB.name)}" placeholder="Your first name" autocomplete="given-name" style="text-align:center;font-size:20px">
         <p class="muted small" style="text-align:center">We use it only to personalise your plan.</p>`,
@@ -339,7 +367,7 @@ function onboarding() {
       cta: "Start my first pose",
     },
     { // 16 camera permission
-      html: () => `<div class="camperm"><img src="${art(firstShot(OB))}"></div>
+      html: () => `<div class="camperm">${live(firstShot(OB), "width:100%;height:100%;display:block")}</div>
         <h1 class="serif hl" style="text-align:center">${hl("Allow the *camera*")}</h1>
         <p class="muted small" style="text-align:center">Kadra needs it to place the guide and see your pose.</p>
         <div class="card" style="padding:6px 16px">
@@ -610,8 +638,9 @@ function drawOverlay(cw, ch) {
   if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
+  drawMannequin(ctx, C.pose, cv.width, cv.height, { alpha: C.score >= S.sens ? 0.22 : 0.42, shadow: false });
   ctx.globalAlpha = C.score >= S.sens ? 0.5 : 1;
-  drawPose(ctx, C.pose, cv.width, cv.height, { highlight: C.highlight, outlineWidth: 2.5 * dpr });
+  drawPose(ctx, C.pose, cv.width, cv.height, { highlight: C.highlight, outlineWidth: 2.5 * dpr, fillAlpha: 0 });
   ctx.globalAlpha = 1;
   if (S.skeleton) {
     const lines = [["leftShoulder", "rightShoulder"], ["leftHip", "rightHip"], ["neck", "root"], ["neck", "nose"], ["leftShoulder", "leftElbow"], ["leftElbow", "leftWrist"],
@@ -772,7 +801,7 @@ function spotOverlay(ctx, W, H, scale) {
   ctx.translate(W / 2 + SP.tx * scale, H / 2 + SP.ty * scale);
   ctx.scale(SP.sc, SP.sc);
   ctx.translate(-W / 2, -H / 2);
-  drawPose(ctx, SP.pose, W, H, { outlineWidth: 2.5 * scale, fillAlpha: 0.35 });
+  drawMannequin(ctx, SP.pose, W, H, { alpha: 0.9 });
   ctx.restore();
 }
 
