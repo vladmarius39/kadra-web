@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
-import { layout } from "./poses.js?v=8";
+import { layout } from "./poses.js?v=9";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -215,6 +215,7 @@ function aim(root, bone, child, dir) {
   bone.quaternion.copy(_p.invert().multiply(world));
 }
 
+const depth = (a, b, L) => Math.sqrt(Math.max(0, L * L - (b[0] - a[0]) ** 2 - (b[1] - a[1]) ** 2));
 /** 3D target points for a figure: the 2D layout joints plus a depth estimate. */
 function targets(j, u, f, yaw) {
   const sinY = Math.sin(yaw), sc = f.scale || 1;
@@ -233,11 +234,16 @@ function targets(j, u, f, yaw) {
   for (const s of ["left", "right"]) {
     const side = s === "left" ? -1 : 1;
     const zL = side * u * 0.012 - side * u * 0.07 * sc * sinY;
-    T[s + "Hip"] = v3(j[s + "Hip"], zL); T[s + "Knee"] = v3(j[s + "Knee"], zL); T[s + "Ankle"] = v3(j[s + "Ankle"], zL);
+    // A limb drawn shorter than its real length points towards the camera: recover that depth.
+    const thigh = depth(j[s + "Hip"], j[s + "Knee"], u * 0.235 * sc), shin = depth(j[s + "Knee"], j[s + "Ankle"], u * 0.235 * sc);
+    const zK = zL + thigh;
+    const zA = zK + (thigh > u * 0.07 ? -shin : shin); // seated / cross-legged: feet come back under the knees
+    T[s + "Hip"] = v3(j[s + "Hip"], zL); T[s + "Knee"] = v3(j[s + "Knee"], zK); T[s + "Ankle"] = v3(j[s + "Ankle"], zA);
     const zS = -side * u * 0.105 * sc * sinY;
-    const zE = inTorso(j[s + "Elbow"]) ? u * 0.1 : zS;
+    const upper = depth(j[s + "Shoulder"], j[s + "Elbow"], u * 0.165 * sc), fore = depth(j[s + "Elbow"], j[s + "Wrist"], u * 0.15 * sc);
+    const zE = Math.max(zS + upper, inTorso(j[s + "Elbow"]) ? u * 0.1 : -Infinity);
     const nearHead = Math.hypot(j[s + "Wrist"][0] - hc2[0], j[s + "Wrist"][1] - hc2[1]) < u * 0.085;
-    const zW = inTorso(j[s + "Wrist"]) ? u * 0.12 : nearHead ? u * 0.05 : zE * 0.6;
+    const zW = nearHead ? u * 0.04 : Math.max(zE + fore, inTorso(j[s + "Wrist"]) ? u * 0.12 : -Infinity);
     T[s + "Shoulder"] = v3(j[s + "Shoulder"], zS); T[s + "Elbow"] = v3(j[s + "Elbow"], zE); T[s + "Wrist"] = v3(j[s + "Wrist"], zW);
   }
   return T;
