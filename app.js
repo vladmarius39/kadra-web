@@ -1,5 +1,5 @@
-﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js";
-import { TONES, applyTone } from "./tones.js";
+﻿import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=3";
+import { TONES, applyTone } from "./tones.js?v=3";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -902,4 +902,4 @@ document.addEventListener("visibilitychange", () => {
 
 applyTheme();
 render();
-if (!S.onboarded) onboarding();
+if (!S.onboarded || !S.plan) onboarding();
