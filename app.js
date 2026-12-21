@@ -1,6 +1,6 @@
-import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=9";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=9";
-import { TONES, applyTone } from "./tones.js?v=9";
+import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=10";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=10";
+import { TONES, applyTone } from "./tones.js?v=10";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -1047,7 +1047,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=9").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=10").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);

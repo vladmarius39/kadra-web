@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as skClone } from "three/addons/utils/SkeletonUtils.js";
-import { layout } from "./poses.js?v=9";
+import { layout } from "./poses.js?v=10";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
@@ -162,15 +162,15 @@ function figure(j, u, mat, f, yaw) {
   }
 }
 
-// ---------- sculpted human models (Mixamo "Michelle" and "Xbot", via the three.js examples) ----------
+// ---------- sculpted human models (Mixamo characters, converted to plain-geometry GLB) ----------
 // Rendered in one stone-like colour so they read as statues. If they can't load, the simple
 // mannequin above is used instead.
-const MODEL_URL = (n) => `https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/${n}.glb`;
+const MODEL_URL = (n) => new URL(`./models/${n}.glb`, import.meta.url).href;
 const TPL = {};
 const STONE = [0xe6d3ba, 0xd8bf9f, 0xeddcc8];
 try {
   const loader = new GLTFLoader();
-  const [w, m] = await Promise.all(["Michelle", "Xbot"].map((n) => loader.loadAsync(MODEL_URL(n))));
+  const [w, m] = await Promise.all(["woman", "man"].map((n) => loader.loadAsync(MODEL_URL(n))));
   TPL.woman = w.scene; TPL.man = m.scene;
 } catch (err) { console.warn("Kadra: 3D people unavailable, using simple figures", err); }
 
@@ -195,8 +195,6 @@ function instance(kind, slot) {
     });
     const rest = new Map();
     for (const b of Object.values(bones)) rest.set(b, b.quaternion.clone());
-    // more natural head-to-body proportion for the stylised model
-    if (kind === "woman" && bones.Head) bones.Head.scale.setScalar(0.8);
     pool[kind][slot] = { root, bones, rest };
   }
   return pool[kind][slot];
