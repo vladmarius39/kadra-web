@@ -1,6 +1,6 @@
-import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=13";
-import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=13";
-import { TONES, applyTone } from "./tones.js?v=13";
+import { POSES, SPOTS, GROUPS, FRAMING, drawPose, match } from "./poses.js?v=14";
+import { drawMannequin, drawScene, drawGroundShadow } from "./mannequin.js?v=14";
+import { TONES, applyTone } from "./tones.js?v=14";
 
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 const $ = (s, el = document) => el.querySelector(s);
@@ -90,7 +90,11 @@ const artCache = {};
 const artQueue = new Set();
 const PH = (id) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 4" data-k="${id}"></svg>`);
 const phId = (src) => (src.startsWith("data:image/svg+xml,") ? (/data-k%3D%22([^%]+)%22/.exec(src) || [])[1] : null);
+/** Poses with a finished photo-style picture (web/art). The others are drawn in 3D. */
+const ART = new Set(["back-view", "bench-cross", "bench-together", "coffee-moment", "doorway-lean", "easy-lean", "eye-to-eye", "floor-lounge", "flower-smell", "hair-touch", "hand-on-hip", "jacket-shoulder", "over-shoulder", "shades-touch", "spin-out", "wall-sit", "window-seat"]);
+const artUrl = (id) => `art/${id}.jpg?v=1`;
 function art(pose) {
+  if (ART.has(pose.id)) return artUrl(pose.id);
   if (artCache[pose.id]) return artCache[pose.id];
   artQueue.add(pose.id);
   return PH(pose.id);
@@ -113,6 +117,7 @@ function pumpArt() {
 }
 requestAnimationFrame(pumpArt);
 function artNow(pose) {
+  if (ART.has(pose.id)) return artUrl(pose.id);
   if (artCache[pose.id]) return artCache[pose.id];
   const c = document.createElement("canvas");
   c.width = 420; c.height = 560;
@@ -136,7 +141,9 @@ function figureLayer(p, W, H, simple = false) {
 
 // ---------- live figures: the mannequin breathes and sways gently ----------
 const sceneCache = new Map();
-const live = (p, style = "", turn = false) => `<canvas data-live="${p.id}" ${turn ? "data-turn" : ""} style="${style}"></canvas>`;
+const live = (p, style = "", turn = false) => ART.has(p.id)
+  ? `<img src="${artUrl(p.id)}" alt="" style="${style};object-fit:cover">`
+  : `<canvas data-live="${p.id}" ${turn ? "data-turn" : ""} style="${style}"></canvas>`;
 function swayed(p, k) {
   const w = (v, a, ph) => v + Math.sin(k + ph) * a;
   const arm = (A, ph) => [w(A[0], 2.2, ph), w(A[1], 3.2, ph + 0.7), ...A.slice(2)];
@@ -1059,7 +1066,7 @@ document.addEventListener("visibilitychange", () => {
 async function boot() {
   applyTheme();
   $("#main").innerHTML = `<div style="height:70vh;display:grid;place-items:center;text-align:center" class="muted"><div><div class="serif" style="font-size:30px;color:var(--text)">Kadra</div>Loading poses…</div></div>`;
-  const three = import("./render3d.js?v=13").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
+  const three = import("./render3d.js?v=14").then((m) => { R3 = m; }).catch((err) => console.warn("3D unavailable:", err));
   const photos = Promise.all(Object.entries(PHOTOS).map(async ([k, ids]) => { BG[k] = await Promise.all(ids.map((id) => loadImg(photoUrl(id)))); }));
   const all = Promise.all([three, photos]).then(() => { assetsReady = true; });
   await Promise.race([all, new Promise((r) => setTimeout(r, 7000))]);
